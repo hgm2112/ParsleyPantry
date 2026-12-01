@@ -58,6 +58,7 @@ export function DayDialog({ weekStart, day, recipes, customMeals, onDone }: Prop
 
   const [note, setNote] = useState(day.entry?.note ?? "");
   const [kind, setKind] = useState<MealKind | null>(day.entry?.kind ?? null);
+  const [quickMealName, setQuickMealName] = useState(day.entry?.custom_meal_name ?? "");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -161,6 +162,27 @@ export function DayDialog({ weekStart, day, recipes, customMeals, onDone }: Prop
   const kindChanged = kind !== (day.entry?.kind ?? null);
 
   async function finish() {
+    const typedName = quickMealName.trim();
+    if (typedName) {
+      setBusy(true);
+      const result = await setCustomMealDay({
+        weekStart,
+        dayIndex: day.index,
+        customMealId: null,
+        name: typedName,
+        classification: "no_cook",
+        note,
+      });
+      setBusy(false);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(typedName + " planned for " + label.weekday);
+      router.refresh();
+      onDone();
+      return;
+    }
     if (selectedCustomId || selectedBuiltIn) {
       let name = selectedBuiltIn ?? "";
       let classification: CustomMealClassification = "no_cook";
@@ -621,6 +643,20 @@ export function DayDialog({ weekStart, day, recipes, customMeals, onDone }: Prop
                   </div>
                 </div>
               ) : null}
+
+              <div className="space-y-2">
+                <Label htmlFor="quick-meal-name">Meal name (one-time)</Label>
+                <Input
+                  id="quick-meal-name"
+                  value={quickMealName}
+                  onChange={(event) => setQuickMealName(event.target.value)}
+                  placeholder="e.g. Chicken Alfredo"
+                  maxLength={80}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Type a meal for just this day (won’t be saved to Other meals).
+                </p>
+              </div>
 
               <div className="space-y-2">
                 <Label htmlFor="day-note">Note</Label>

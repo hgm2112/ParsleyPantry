@@ -204,6 +204,37 @@ export async function updateRecipe(
 export async function deleteRecipe(recipeId: string): Promise<ActionResult> {
   try {
     const { supabase, householdId } = await requireDal();
+    // Fetch recipe details so we can preserve planned meals as a one-time entry.
+    const { data: recipeRow, error: recipeFetchError } = await supabase
+      .from("recipes")
+      .select("name, recipe_type")
+      .eq("id", recipeId)
+      .eq("household_id", householdId)
+      .maybeSingle();
+    if (recipeFetchError) return { ok: false, error: recipeFetchError.message };
+    if (!recipeRow) return { ok: false, error: "Recipe not found" };
+    const recipeName = (recipeRow as { name: string; recipe_type: string | null }).name;
+    const recipeType = (recipeRow as { name: string; recipe_type: string | null }).recipe_type;
+    const classification: "cooking" | "no_cook" =
+      recipeType === "no_cook" ? "no_cook" : "cooking";
+
+    // Convert any meal plan days that reference this recipe into a one-time
+    // custom meal entry (keeps the day from becoming empty).
+    const { error: convertError } = await supabase
+      .from("meal_plan_days")
+      .update({
+        recipe_id: null,
+        kind: null,
+        custom_meal_id: null,
+        custom_meal_name: recipeName,
+        custom_meal_classification: classification,
+        made_at: null,
+        shopped_at: null,
+      })
+      .eq("household_id", householdId)
+      .eq("recipe_id", recipeId);
+    if (convertError) return { ok: false, error: convertError.message };
+
     const { error } = await supabase
       .from("recipes")
       .delete()
