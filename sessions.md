@@ -4,6 +4,22 @@ Rolling journal of dev sessions — newest at top. Append an entry when wrapping
 up and commit it with the session's work; git history is the source of truth
 for "what changed", this is for "what's true now / what's next".
 
+## 2026-12-01 — Meal plan: one-time meal name + preserve planned meals when recipe is deleted
+
+- **Day dialog (`components/plan/day-dialog.tsx`)**: added “Meal name (one-time)” input. If filled on **Done**, the day is set via `setCustomMealDay` with `customMealId: null`, `classification: "no_cook"`, and the current note (overrides other same-save choices). This creates a day-only meal title (not added to reusable “Other meals”). Prefills from existing `custom_meal_name` when present.
+- **Recipe delete (`app/(app)/recipes/actions.ts`)**: `deleteRecipe` now loads the recipe, converts any `meal_plan_days` rows referencing it into a one-time custom meal (`custom_meal_name` = recipe name, `custom_meal_classification` from `recipe_type`), clears recipe/kind/custom id, then deletes the recipe. Preserves `made_at`/`shopped_at` so deleting a recipe doesn't erase that a planned meal was already cooked or shopped for.
+- **Committed and pushed**: `feat(plan): one-time meal name in day dialog and preserve meal on recipe delete` (rebased/pushed on main during the session).
+- **Verified**: `npx tsc --noEmit` and `npm run build` were run earlier in this work; pre-push hooks passed on the feature commit.
+
+## 2026-11-25 — Month+year-only expiration dates (manual input)
+
+- Added manual month+year-only expiration entry for inventory batches. Month-only dates are treated as good through the end of the selected month (expired starting the first day of the next month).
+- Storage: `inventory.expiration_month_only boolean not null default false`; when true, `expiration_date` stores that month’s last day. Existing day-specific behavior unchanged.
+- Migration: `supabase/migrations/20261125120000_inventory_expiration_month_only.sql` adds the column and recreates `inventory_batch_key` to include `expiration_month_only`. User confirmed the migration was run.
+- UI: `ExpirationEntries`/`DateSelect` now support a “Month & year only” checkbox; quick +7/+14/+21 day chips remain day-specific. Batch dialog, add form, and shop session pass/read month-only precision.
+- Display: `formatExpiry`/`ExpiryChip`/`expiryChipProps` show month-only dates as “Best by Nov 2026” (or “Expired Nov 2026”). Freezer quality dates remain full dates; OFF/assistant month-only parsing left out of scope.
+- Verification: `npm run -s typecheck`, `npm run -s lint` (no new errors in touched files; pre-existing repo lint issues remain), `npm run -s build` passed.
+
 ## 2026-11-16 — Recipe editor redesign + mobile compaction, mark-as-made polish
 
 **Goal**: rebuild the recipe edit screen around pantry status; polish the "Mark dinner as made" dialog; plan→recipe navigation; Next.js security upgrade; move session notes into this file.

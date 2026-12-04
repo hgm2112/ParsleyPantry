@@ -219,7 +219,9 @@ export async function deleteRecipe(recipeId: string): Promise<ActionResult> {
       recipeType === "no_cook" ? "no_cook" : "cooking";
 
     // Convert any meal plan days that reference this recipe into a one-time
-    // custom meal entry (keeps the day from becoming empty).
+    // custom meal entry (keeps the day from becoming empty). Preserve made_at
+    // and shopped_at so deleting a recipe doesn't erase that the meal was cooked
+    // or shopped for.
     const { error: convertError } = await supabase
       .from("meal_plan_days")
       .update({
@@ -228,8 +230,6 @@ export async function deleteRecipe(recipeId: string): Promise<ActionResult> {
         custom_meal_id: null,
         custom_meal_name: recipeName,
         custom_meal_classification: classification,
-        made_at: null,
-        shopped_at: null,
       })
       .eq("household_id", householdId)
       .eq("recipe_id", recipeId);
