@@ -224,7 +224,7 @@ export function ItemDialog({
                   size="icon-sm"
                   aria-label="Decrease quantity"
                   onClick={() => setQuantity((value) => Math.max(0, value - 1))}
-                  className="h-9 flex-1 !border-primary !bg-primary/10 !text-primary hover:!bg-primary hover:!text-primary-foreground active:!bg-primary active:!text-primary-foreground sm:h-8 sm:w-11 sm:flex-none"
+                  className="h-9 flex-1 !border-primary !bg-primary/10 !text-primary !transition-none hover:!bg-primary hover:!text-primary-foreground active:!bg-primary active:!text-primary-foreground sm:h-8 sm:w-11 sm:flex-none"
                 >
                   <Minus />
                 </Button>
@@ -237,7 +237,7 @@ export function ItemDialog({
                   size="icon-sm"
                   aria-label="Increase quantity"
                   onClick={() => setQuantity((value) => value + 1)}
-                  className="h-9 flex-1 !border-primary !bg-primary/10 !text-primary hover:!bg-primary hover:!text-primary-foreground active:!bg-primary active:!text-primary-foreground sm:h-8 sm:w-11 sm:flex-none"
+                  className="h-9 flex-1 !border-primary !bg-primary/10 !text-primary !transition-none hover:!bg-primary hover:!text-primary-foreground active:!bg-primary active:!text-primary-foreground sm:h-8 sm:w-11 sm:flex-none"
                 >
                   <Plus />
                 </Button>
