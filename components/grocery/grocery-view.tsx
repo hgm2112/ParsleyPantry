@@ -33,6 +33,7 @@ import {
   adoptCategoryAisles,
   addGroceryItem,
   clearCheckedGrocery,
+  deleteGroceryItem,
   restoreGroceryItems,
   setGrocerySettings,
   updateGroceryItem,
@@ -158,6 +159,7 @@ export function GroceryView({
     return stores[0] ? [stores[0].id] : [];
   });
   const [overrides, setOverrides] = useState<Record<string, Partial<GroceryListItem>>>({});
+  const [deletedIds, setDeletedIds] = useState<Record<string, true>>({});
   const [editing, setEditing] = useState<GroceryListItem | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [addInitialName, setAddInitialName] = useState<string | null>(null);
@@ -183,10 +185,12 @@ export function GroceryView({
 
   const items = useMemo(
     () =>
-      initialItems.map((item) =>
-        overrides[item.id] ? { ...item, ...overrides[item.id] } : item,
-      ),
-    [initialItems, overrides],
+      initialItems
+        .filter((item) => !deletedIds[item.id])
+        .map((item) =>
+          overrides[item.id] ? { ...item, ...overrides[item.id] } : item,
+        ),
+    [initialItems, overrides, deletedIds],
   );
 
   // Stores in view. An empty selection can't come from the UI (the last pill
@@ -1362,8 +1366,24 @@ What I'd buy or wait on
           }}
           onChanged={(patch) => patchLocal(editing.id, patch)}
           onDeleted={() => {
+            const removed = editing;
+            if (!removed) return;
+            setDeletedIds((current) => ({ ...current, [removed.id]: true }));
             setEditing(null);
-            router.refresh();
+            void (async () => {
+              const result = await deleteGroceryItem(removed.id);
+              if (!result.ok) {
+                setDeletedIds((current) => {
+                  const copy = { ...current };
+                  delete copy[removed.id];
+                  return copy;
+                });
+                toast.error(result.error);
+                return;
+              }
+              toast.success(`${removed.name} removed`);
+              router.refresh();
+            })();
           }}
         />
       ) : null}
