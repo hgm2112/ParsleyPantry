@@ -18,6 +18,7 @@ import {
   type BatchSnapshot,
 } from "@/lib/batches";
 import { earliest, imperialFactor, isLowStock, splitNameAndQuantity, toImperialStock } from "@/lib/stock";
+import { daysUntil } from "@/lib/expiry";
 import type {
   InventoryRow,
   InventoryWithItem,
@@ -28,6 +29,28 @@ import type {
 export type ActionResult<T = null> =
   | { ok: true; data: T }
   | { ok: false; error: string };
+
+async function logPantryRescues(
+  supabase: Awaited<ReturnType<typeof requireDal>>["supabase"],
+  householdId: string,
+  userId: string,
+  rows: Array<{ expiration_date: string | null; quantity: number; item_name?: string | null }>,
+) {
+  const events = rows
+    .filter((row) => {
+      if (!row.expiration_date || row.quantity <= 0) return false;
+      const days = daysUntil(row.expiration_date);
+      return days !== null && days >= 0 && days <= 3;
+    })
+    .map((row) => ({
+      household_id: householdId,
+      user_id: userId,
+      item_name: row.item_name ?? null,
+    }));
+  if (events.length === 0) return;
+  const { error } = await supabase.from("pantry_rescue_events").insert(events);
+  if (error) console.error("pantry rescue log failed", error.message);
+}
 
 const locationSchema = z.enum(["pantry", "fridge", "freezer"]);
 
@@ -640,6 +663,14 @@ export async function consumeInventory(
     const updated: InventoryWithItem = { ...inventory, quantity };
     const low = deleted || isLowStock(updated, inventory.item);
 
+    await logPantryRescues(supabase, householdId, user.id, [
+      {
+        expiration_date: inventory.expiration_date,
+        quantity: input.amount,
+        item_name: inventory.item?.name ?? null,
+      },
+    ]);
+
     let groceryAdded = false;
     if (input.addToGrocery && inventory.item) {
       const result = await ensureGroceryItem(supabase, householdId, {
@@ -707,7 +738,7 @@ export async function consumeFromItem(
     const parsed = consumeItemSchema.safeParse(rawInput);
     if (!parsed.success) return { ok: false, error: "Invalid input" };
     const input = parsed.data;
-    const { supabase, householdId } = await requireDal();
+    const { supabase, householdId, user } = await requireDal();
 
     const { data: itemData, error: itemError } = await supabase
       .from("items")
@@ -762,6 +793,17 @@ export async function consumeFromItem(
     const after = (afterData ?? []) as InventoryRow[];
     const afterTotal = after.reduce((sum, row) => sum + row.quantity, 0);
     const low = after.length === 0 || isItemLow(afterTotal, after, item);
+
+    await logPantryRescues(
+      supabase,
+      householdId,
+      user.id,
+      snapshots.map((row) => ({
+        expiration_date: row.expiration_date,
+        quantity: row.quantity,
+        item_name: item?.name ?? null,
+      })),
+    );
 
     let groceryAdded = false;
     if (item) {

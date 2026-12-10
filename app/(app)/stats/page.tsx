@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { requireDal } from "@/lib/auth";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatsView } from "@/components/stats/stats-view";
+import { daysUntil } from "@/lib/expiry";
+import { mondayOf } from "@/lib/plan";
 import type { MealPlanDayRow } from "@/lib/types";
 
 export const metadata = { title: "Stats" };
@@ -28,7 +30,7 @@ export function StatsSkeleton() {
 async function StatsContent() {
   const { supabase, householdId } = await requireDal();
 
-  const [mealsResult, recipesResult, inventoryResult, itemsResult, holdsResult, planChangesResult] =
+  const [mealsResult, recipesResult, inventoryResult, itemsResult, holdsResult, planChangesResult, rescueResult, weekCheckResult] =
     await Promise.all([
       supabase
         .from("meal_plan_days")
@@ -58,6 +60,15 @@ async function StatsContent() {
         .from("plan_change_events")
         .select("created_at")
         .eq("household_id", householdId),
+      supabase
+        .from("pantry_rescue_events")
+        .select("created_at")
+        .eq("household_id", householdId),
+      supabase
+        .from("pantry_week_checks")
+        .select("week_start, expired_count")
+        .eq("household_id", householdId)
+        .order("week_start", { ascending: false }),
     ]);
 
   const meals = (mealsResult.data ?? []) as MealPlanDayRow[];
@@ -85,6 +96,28 @@ async function StatsContent() {
     day_index: number;
   }[];
   const planChanges = (planChangesResult.data ?? []) as { created_at: string }[];
+  const rescueEvents = (rescueResult.data ?? []) as { created_at: string }[];
+  const weekChecks = (weekCheckResult.data ?? []) as { week_start: string; expired_count: number }[];
+
+  // Record this week's pantry health check (future-only history for "Clean Pantry Week").
+  const expiredNow = inventory.filter((row) => {
+    const days = daysUntil(row.expiration_date);
+    return days !== null && days < 0;
+  }).length;
+  const thisWeekStart = mondayOf(new Date());
+  await supabase.from("pantry_week_checks").upsert(
+    {
+      household_id: householdId,
+      week_start: thisWeekStart,
+      expired_count: expiredNow,
+      checked_at: new Date().toISOString(),
+    },
+    { onConflict: "household_id,week_start" },
+  );
+  const weekChecksWithCurrent = [
+    { week_start: thisWeekStart, expired_count: expiredNow },
+    ...weekChecks.filter((row) => row.week_start !== thisWeekStart),
+  ];
 
   // Ingredient lines for every planned, un-made recipe day — the client
   // filters to upcoming days once it knows today's local date.
@@ -120,6 +153,8 @@ async function StatsContent() {
       holds={holds}
       ingredientLines={ingredientLines}
       planChanges={planChanges}
+      rescueEvents={rescueEvents}
+      weekChecks={weekChecksWithCurrent}
     />
   );
 }

@@ -21,6 +21,7 @@ import {
 } from "@/lib/meal-summary";
 import { fromOunces, parseQuantityText, splitNameAndQuantity, toOunces } from "@/lib/stock";
 import { isIsoDate } from "@/lib/plan";
+import { daysUntil } from "@/lib/expiry";
 
 export type ActionResult<T = null> =
   | { ok: true; data: T }
@@ -858,7 +859,7 @@ export async function markMealMade(
       amountByIndex != null || parsed.data.selected == null
         ? null
         : new Set<number>(parsed.data.selected);
-    const { supabase, householdId } = await requireDal();
+    const { supabase, householdId, user } = await requireDal();
 
     // Server-side double-submit guard: a retry after success must not
     // deduct a second time.
@@ -923,7 +924,7 @@ export async function markMealMade(
         resolved.groupByRoot.get(ingredient.rootId) ?? [ingredient.rootId];
       const { data: rows, error: rowsError } = await supabase
         .from("inventory")
-        .select("id, quantity, unit")
+        .select("id, quantity, unit, expiration_date")
         .in("item_id", groupIds)
         .order("expiration_date", { ascending: true, nullsFirst: false });
       if (rowsError) return { ok: false, error: rowsError.message };
@@ -933,6 +934,7 @@ export async function markMealMade(
         id: string;
         quantity: number;
         unit: string | null;
+        expiration_date: string | null;
       }[]) {
         if (remaining <= 0) break;
         const ozPerUnit = toOunces(1, row.unit);
@@ -945,6 +947,15 @@ export async function markMealMade(
           take = Math.min(row.quantity, remaining);
         }
         if (take <= 0) continue;
+        const expDays = daysUntil(row.expiration_date);
+        if (expDays !== null && expDays >= 0 && expDays <= 3) {
+          const { error: rescueError } = await supabase.from("pantry_rescue_events").insert({
+            household_id: householdId,
+            user_id: user.id,
+            item_name: ingredient.name,
+          });
+          if (rescueError) console.error("pantry rescue log failed", rescueError.message);
+        }
         const nextQuantity = Math.round((row.quantity - take) * 1000) / 1000;
         if (nextQuantity <= 0) {
           // Empty batches are removed, not kept as 0-qty rows.

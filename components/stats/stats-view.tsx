@@ -67,6 +67,8 @@ type Props = {
     item_id: string | null;
   }[];
   planChanges: { created_at: string }[];
+  rescueEvents: { created_at: string }[];
+  weekChecks: { week_start: string; expired_count: number }[];
 };
 
 function fmtDate(iso: string): string {
@@ -408,7 +410,7 @@ function GoalRow({
         </div>
       </div>
       {next !== null ? (
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-primary/15">
           <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(progress * 100)}%` }} />
         </div>
       ) : null}
@@ -424,6 +426,8 @@ export function StatsView({
   holds,
   ingredientLines,
   planChanges,
+  rescueEvents,
+  weekChecks,
 }: Props) {
   const today = useToday();
   const router = useRouter();
@@ -462,6 +466,26 @@ export function StatsView({
       if (range.start !== null && iso < range.start) return false;
       return iso <= range.end;
     }).length;
+
+    // Perfect weeks (all-time): a week with >=1 past home-cooking plan and no missed past home-cooking plans.
+    const byWeek = new Map<string, { completedPast: number; unresolvedPast: number }>();
+    for (const row of meals) {
+      if (!row.recipe_id && row.kind === null && !row.custom_meal_id && !row.custom_meal_name && !row.note) continue;
+      const iso = scheduledDate(row);
+      if (iso >= today) continue;
+      const isNoCook = row.kind === "no_cook" || row.kind === "eating_out" || row.kind === "meal_kit" || row.custom_meal_classification === "no_cook" || (row.recipe_id !== null && recipeByType.get(row.recipe_id) === "no_cook");
+      // home-cooking intent only
+      if (isNoCook) continue;
+      // must have been a planned home-cooking row
+      if (row.recipe_id === null && row.kind === null && row.custom_meal_id === null && !row.note) continue;
+      const entry = byWeek.get(row.week_start) ?? { completedPast: 0, unresolvedPast: 0 };
+      if (row.made_at) entry.completedPast += 1;
+      else entry.unresolvedPast += 1;
+      byWeek.set(row.week_start, entry);
+    }
+    const perfectWeeks = Array.from(byWeek.values()).filter((w) => w.completedPast > 0 && w.unresolvedPast === 0).length;
+    const cleanPantryWeeks = weekChecks.filter((w) => w.expired_count === 0).length;
+    const rescueCount = rescueEvents.length;
 
     const periodDays =
       range.start === null
@@ -531,11 +555,14 @@ export function StatsView({
       allTimePlanning,
       otherMeals,
       planChangeCount,
+      perfectWeeks,
+      cleanPantryWeeks,
+      rescueCount,
       avgPerWeek,
       recipeNames,
       snapshot,
     };
-  }, [meals, recipes, items, holds, ingredientLines, planChanges, period, today]);
+  }, [meals, recipes, items, holds, ingredientLines, planChanges, rescueEvents, weekChecks, period, today]);
 
   function setPeriod(value: StatsPeriod) {
     router.replace(`/stats?period=${value}`, { scroll: false });
@@ -909,66 +936,68 @@ export function StatsView({
         </div>
       </Section>
 
-      <Section title="Next goals" hint="Phase 1 progress — the next step in each path (based on data you already have)">
-        <div className="grid gap-3 md:grid-cols-2">
-          <GoalRow
-            label="Meals cooked"
-            current={stats.allTimeCount}
-            next={mealsGoal.next}
-            remaining={mealsGoal.remaining}
-            progress={mealsGoal.progress}
-            note="Total home-cooked meals marked made."
-          />
-          <GoalRow
-            label="Cooking streak"
-            current={stats.streak}
-            next={streakGoal.next}
-            remaining={streakGoal.remaining}
-            progress={streakGoal.progress}
-            note={stats.streak === 1 ? "1 day in a row — keep it going." : `${stats.streak} days in a row.`}
-          />
-          <GoalRow
-            label="Recipe variety"
-            current={stats.allTimeUniqueRecipes}
-            next={varietyGoal.next}
-            remaining={varietyGoal.remaining}
-            progress={varietyGoal.progress}
-            note="Different recipes you've cooked."
-          />
-          <GoalRow
-            label="Planning reliability"
-            current={stats.allTimePlanning.weeksWithPlans}
-            next={planningGoal.next}
-            remaining={planningGoal.remaining}
-            progress={planningGoal.progress}
-            note={
-              stats.allTimePlanning.completionRate !== null
-                ? `${Math.round(stats.allTimePlanning.completionRate * 100)}% of past home-cooking plans completed.`
-                : "Plan and complete meals to build this up."
-            }
-          />
-          <div className="rounded-xl border bg-card p-3 shadow-sm md:col-span-2">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold">Pantry stewardship</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {stats.snapshot.expiredCount > 0
-                    ? `Clear ${stats.snapshot.expiredCount} expired item${stats.snapshot.expiredCount === 1 ? "" : "s"} to earn a Fresh Start.`
-                    : "No expired items right now — great job keeping the pantry fresh."}
-                </p>
-              </div>
-              <div className="shrink-0 text-right">
-                {stats.snapshot.expiredCount > 0 ? (
-                  <p className="text-sm font-extrabold tabular-nums text-amber-600 dark:text-amber-400">{stats.snapshot.expiredCount} to clear</p>
-                ) : (
-                  <p className="text-sm font-extrabold text-primary">Fresh Start</p>
-                )}
-              </div>
+      <Section title="Achievements" hint="Your next goal in each path. Rescue/Clean Pantry Week tracking starts now (future only).">
+        <div className="rounded-xl border bg-card p-4 shadow-sm space-y-4">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold">Your rank:</span>
+              {(() => {
+                const rank = stats.allTimeCount >= 100 ? "Pantry Master" : stats.allTimeCount >= 10 ? "Home Cook" : "Sprout";
+                const nextRank = stats.allTimeCount >= 100 ? null : stats.allTimeCount >= 10 ? { name: "Pantry Master", at: 100 } : { name: "Home Cook", at: 10 };
+                return (
+                  <>
+                    <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">{rank}</span>
+                    {nextRank ? (
+                      <span className="text-xs text-muted-foreground">
+                        {stats.allTimeCount} / {nextRank.at} meals toward {nextRank.name} ({Math.max(0, nextRank.at - stats.allTimeCount)} to go)
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">Top rank reached ({stats.allTimeCount} meals cooked)</span>
+                    )}
+                  </>
+                );
+              })()}
             </div>
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              <Target className="mr-1 inline h-3 w-3 align-[-2px]" />
-              Rescue/clean-pantry-week tracking isn&apos;t recorded yet (Phase 2). This shows what you can act on now.
-            </p>
+            {stats.allTimeCount < 100 ? (
+              <div className="h-1.5 overflow-hidden rounded-full bg-primary/15">
+                <div
+                  className="h-full rounded-full bg-primary"
+                  style={{ width: `${Math.min(100, Math.round((stats.allTimeCount / (stats.allTimeCount >= 10 ? 100 : 10)) * 100))}%` }}
+                />
+              </div>
+            ) : null}
+            <p className="text-[11px] text-muted-foreground">Sprout (0–10) · Home Cook (10–100) · Pantry Master (100+)</p>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <GoalRow label="Meals cooked" current={stats.allTimeCount} next={nextGoal(stats.allTimeCount,[1,10,25,50,100,250,500]).next} remaining={nextGoal(stats.allTimeCount,[1,10,25,50,100,250,500]).remaining} progress={nextGoal(stats.allTimeCount,[1,10,25,50,100,250,500]).progress} note="Milestones: 1, 10, 25, 50, 100, 250, 500" />
+            <GoalRow label="Cooking streak" current={stats.streak} next={nextGoal(stats.streak,[3,7,14,30,60,90,180,365]).next} remaining={nextGoal(stats.streak,[3,7,14,30,60,90,180,365]).remaining} progress={nextGoal(stats.streak,[3,7,14,30,60,90,180,365]).progress} note={stats.streak === 1 ? "1 day in a row — keep it going." : `${stats.streak} days in a row. Goals: 3,7,14,30,60,90,180,365`} />
+            <GoalRow label="Recipe variety" current={stats.allTimeUniqueRecipes} next={nextGoal(stats.allTimeUniqueRecipes,[1,5,10,25,50,100]).next} remaining={nextGoal(stats.allTimeUniqueRecipes,[1,5,10,25,50,100]).remaining} progress={nextGoal(stats.allTimeUniqueRecipes,[1,5,10,25,50,100]).progress} note="Different recipes cooked. Goals: 1,5,10,25,50,100" />
+            <GoalRow label="Planning reliability" current={stats.allTimePlanning.weeksWithPlans} next={nextGoal(stats.allTimePlanning.weeksWithPlans,[4,8,12,26,52]).next} remaining={nextGoal(stats.allTimePlanning.weeksWithPlans,[4,8,12,26,52]).remaining} progress={nextGoal(stats.allTimePlanning.weeksWithPlans,[4,8,12,26,52]).progress} note={`${stats.perfectWeeks} perfect week${stats.perfectWeeks===1?"":"s"} so far · Goals: 4,8,12,26,52 weeks`} />
+            <GoalRow label="Perfect weeks" current={stats.perfectWeeks} next={nextGoal(stats.perfectWeeks,[1,10]).next} remaining={nextGoal(stats.perfectWeeks,[1,10]).remaining} progress={nextGoal(stats.perfectWeeks,[1,10]).progress} note="A week where every past home-cooking plan was marked made. Goals: 1, 10" />
+            <GoalRow label="Rescues" current={stats.rescueCount} next={nextGoal(stats.rescueCount,[1,10,25,50,100]).next} remaining={nextGoal(stats.rescueCount,[1,10,25,50,100]).remaining} progress={nextGoal(stats.rescueCount,[1,10,25,50,100]).progress} note="Future only: counted when you use/finish an expiring-soon item before it expires." />
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="rounded-xl border bg-muted/20 p-3">
+              <p className="text-sm font-semibold">Pantry stewardship</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {stats.snapshot.expiredCount > 0
+                  ? `Clear ${stats.snapshot.expiredCount} expired item${stats.snapshot.expiredCount === 1 ? "" : "s"} to earn a Fresh Start.`
+                  : "Fresh Start unlocked — no expired items right now."}
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Clean Pantry Weeks recorded: <span className="font-semibold text-foreground">{stats.cleanPantryWeeks}</span> (weeks checked with 0 expired items, tracked from now on).
+              </p>
+            </div>
+            <div className="rounded-xl border bg-muted/20 p-3">
+              <p className="text-sm font-semibold">How tracking works</p>
+              <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                <li>• Plan changes / rescues / clean-pantry weeks start tracking from now (no backfill).</li>
+                <li>• A “rescue” is counted when you use/consume an item that was expiring soon (within 3 days) before it expired.</li>
+                <li>• A “Clean Pantry Week” is counted when a week is checked and has 0 expired items.</li>
+              </ul>
+            </div>
           </div>
         </div>
       </Section>
