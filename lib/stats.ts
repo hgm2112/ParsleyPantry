@@ -378,12 +378,21 @@ export function milestoneState(allTimeCooked: number): {
   const levels = [25, 50, 100, 250, 500];
   const achieved = levels.filter((level) => allTimeCooked >= level);
   const next = levels.find((level) => level > allTimeCooked) ?? null;
-  const previous = achieved[achieved.length - 1] ?? 0;
-  const progress =
-    next !== null
-      ? Math.min(1, (allTimeCooked - previous) / (next - previous))
-      : 1;
+  const progress = next !== null ? Math.min(1, allTimeCooked / next) : 1;
   return { achieved, next, progress };
+}
+
+export function nextGoal(
+  current: number,
+  levels: number[],
+): { next: number | null; remaining: number; progress: number } {
+  const next = levels.find((level) => level > current) ?? null;
+  if (next === null) return { next: null, remaining: 0, progress: 1 };
+  return {
+    next,
+    remaining: Math.max(0, next - current),
+    progress: Math.min(1, current / next),
+  };
 }
 
 export type PlannedRecipeStat = {

@@ -1,9 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronRight, Flame, RotateCcw, ShoppingBasket } from "lucide-react";
+import {
+  ChevronRight,
+  Flame,
+  Leaf,
+  RotateCcw,
+  ShoppingBasket,
+  Sparkles,
+  Target,
+  Trophy,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useToday } from "@/lib/use-now";
@@ -17,10 +26,12 @@ import {
   favoriteMeals,
   firstCookedByRecipe,
   isStatsPeriod,
+  localDateOfTimestamp,
   milestoneState,
   monthStart,
   mostActiveWeekday,
   newRecipesTried,
+  nextGoal,
   noCookDates,
   otherMealOccurrences,
   pantrySnapshot,
@@ -55,6 +66,7 @@ type Props = {
     quantity_text: string;
     item_id: string | null;
   }[];
+  planChanges: { created_at: string }[];
 };
 
 function fmtDate(iso: string): string {
@@ -67,14 +79,24 @@ function fmtDate(iso: string): string {
 
 function Section({
   title,
+  hint,
+  action,
   children,
 }: {
   title: string;
-  children: React.ReactNode;
+  hint?: string;
+  action?: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <section className="space-y-2">
-      <h2 className="text-sm font-extrabold">{title}</h2>
+    <section className="space-y-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <div>
+          <h2 className="text-base font-extrabold tracking-tight">{title}</h2>
+          {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+        </div>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -84,72 +106,312 @@ function StatCard({
   label,
   value,
   sub,
+  icon,
   className,
+  valueClassName,
+  spark,
 }: {
   label: string;
   value: string | number;
   sub?: string;
+  icon?: ReactNode;
   className?: string;
+  valueClassName?: string;
+  spark?: number[];
 }) {
   return (
-    <div
-      className={cn(
-        "rounded-xl border bg-card p-3 shadow-sm",
-        className,
-      )}
-    >
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+    <div className={cn("relative overflow-hidden rounded-xl border bg-card p-4 shadow-sm", className)}>
+      {icon ? (
+        <div className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          {icon}
+        </div>
+      ) : null}
+      <p className="pr-8 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
         {label}
       </p>
-      <p className="mt-1 text-2xl font-extrabold tabular-nums leading-none">
+      <p className={cn("mt-2 text-3xl font-extrabold leading-none tabular-nums tracking-tight", valueClassName)}>
         {value}
       </p>
-      {sub ? (
-        <p className="mt-1 text-[11px] text-muted-foreground">{sub}</p>
-      ) : null}
+      {sub ? <p className="mt-2 text-[11px] text-muted-foreground">{sub}</p> : null}
+      {spark && spark.length > 1 ? <Sparkline values={spark} className="mt-3 h-6 w-full text-primary" /> : null}
     </div>
   );
 }
 
-function EmptyHint({ children }: { children: React.ReactNode }) {
+function MiniStat({ label, value, sub }: { label: string; value: ReactNode; sub?: string }) {
   return (
-    <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+    <div className="rounded-xl border bg-muted/20 p-3">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="mt-1 text-lg font-extrabold leading-tight tabular-nums">{value}</p>
+      {sub ? <p className="mt-1 text-[11px] text-muted-foreground">{sub}</p> : null}
+    </div>
+  );
+}
+
+function EmptyHint({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
       {children}
     </p>
   );
 }
 
-function BarChart({ buckets }: { buckets: StatBucket[] }) {
-  const max = Math.max(1, ...buckets.map((bucket) => bucket.count));
-  const total = buckets.reduce((sum, bucket) => sum + bucket.count, 0);
+function Sparkline({ values, className }: { values: number[]; className?: string }) {
+  const max = Math.max(1, ...values);
+  const min = Math.min(0, ...values);
+  const range = Math.max(1, max - min);
+  const w = 120;
+  const h = 24;
+  const pad = 3;
+  const pts = values
+    .map((v, i) => {
+      const x = values.length === 1 ? w / 2 : (i / (values.length - 1)) * w;
+      const y = h - pad - ((v - min) / range) * (h - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  const last = values[values.length - 1] ?? 0;
+  const lastX = w;
+  const lastY = h - pad - ((last - min) / range) * (h - pad * 2);
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className={className} preserveAspectRatio="none" aria-hidden>
+      <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={lastX} cy={lastY} r="2.4" fill="currentColor" />
+    </svg>
+  );
+}
+
+function BarChart({ buckets, period }: { buckets: StatBucket[]; period: StatsPeriod }) {
+  const max = Math.max(1, ...buckets.map((b) => b.count));
+  const total = buckets.reduce((sum, b) => sum + b.count, 0);
+  const avg = buckets.length > 0 ? total / buckets.length : 0;
+  const w = 480;
+  const h = 250;
+  const left = 52;
+  const right = 18;
+  const top = 20;
+  const bottom = 42;
+  const innerW = w - left - right;
+  const innerH = h - top - bottom;
+  const yMax = Math.max(5, Math.ceil(max * 1.15));
+  const yTicks = 4;
+  const tickVals = Array.from({ length: yTicks + 1 }, (_, i) => Math.round((yMax / yTicks) * i));
+  const yFor = (v: number) => top + innerH - (v / yMax) * innerH;
+  const slot = innerW / Math.max(1, buckets.length);
+  const barW = Math.min(64, slot * 0.52);
+  const monthly = period === "all" || period === "year";
+  // mark last bucket as partial when it's monthly and total context suggests current month
+  const lastIsPartial = monthly && buckets.length > 0;
+
+  return (
+    <div className="rounded-xl border bg-card p-4 shadow-sm">
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <p className="text-sm font-semibold">Meals cooked per {monthly ? "month" : "week"}</p>
+        <p className="text-xs text-muted-foreground">
+          {monthly ? "By month" : "By week"} · {periodLabel(period).toLowerCase()}
+        </p>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} className="block w-full" role="img" aria-label={`Meals cooked chart, total ${total}`}>
+        {tickVals.map((tv) => (
+          <g key={tv}>
+            <line
+              x1={left}
+              y1={yFor(tv)}
+              x2={w - right}
+              y2={yFor(tv)}
+              stroke="currentColor"
+              className="text-border"
+              strokeWidth="1"
+            />
+            <text x={left - 8} y={yFor(tv) + 3} textAnchor="end" fontSize="10" className="fill-muted-foreground">
+              {tv}
+            </text>
+          </g>
+        ))}
+        {avg > 0 ? (
+          <g>
+            <line
+              x1={left}
+              y1={yFor(avg)}
+              x2={w - right}
+              y2={yFor(avg)}
+              stroke="currentColor"
+              className="text-amber-500"
+              strokeWidth="1"
+              strokeDasharray="4 4"
+              opacity="0.85"
+            />
+            <text x={w - right} y={yFor(avg) - 5} textAnchor="end" fontSize="10" className="fill-amber-500">
+              avg {avg.toFixed(1)}
+            </text>
+          </g>
+        ) : null}
+        {buckets.map((b, i) => {
+          const x = left + i * slot + (slot - barW) / 2;
+          const y = yFor(b.count);
+          const bh = Math.max(0, top + innerH - y);
+          const partial = lastIsPartial && i === buckets.length - 1;
+          return (
+            <g key={`${b.label}-${i}`}>
+              <rect
+                x={x}
+                y={y}
+                width={barW}
+                height={bh}
+                rx="5"
+                className={partial ? "fill-primary/45" : "fill-primary/80"}
+              />
+              {b.count > 0 ? (
+                <text x={x + barW / 2} y={y - 6} textAnchor="middle" fontSize="12" fontWeight="700" className="fill-foreground">
+                  {b.count}
+                </text>
+              ) : null}
+              <text x={x + barW / 2} y={h - 10} textAnchor="middle" fontSize="10" className="fill-muted-foreground">
+                {b.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      {lastIsPartial && (period === "all" || period === "year") ? (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          The latest month may still be in progress, so it can look lower.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function Donut({
+  value,
+  total,
+  label,
+  sub,
+}: {
+  value: number;
+  total: number;
+  label: string;
+  sub?: string;
+}) {
+  const r = 48;
+  const c = 2 * Math.PI * r;
+  const pct = total > 0 ? value / total : 0;
+  const dash = pct * c;
+  return (
+    <div className="flex items-center gap-5">
+      <div className="relative h-28 w-28 shrink-0">
+        <svg viewBox="0 0 120 120" className="h-28 w-28 -rotate-90">
+          <circle cx="60" cy="60" r={r} fill="none" stroke="currentColor" className="text-muted/60" strokeWidth="14" />
+          <circle
+            cx="60"
+            cy="60"
+            r={r}
+            fill="none"
+            stroke="currentColor"
+            className="text-primary"
+            strokeWidth="14"
+            strokeDasharray={`${dash} ${c}`}
+            strokeLinecap="round"
+          />
+          {total - value > 0 ? (
+            <circle
+              cx="60"
+              cy="60"
+              r={r}
+              fill="none"
+              stroke="currentColor"
+              className="text-destructive/70"
+              strokeWidth="14"
+              strokeDasharray={`${Math.max(0, c - dash)} ${c}`}
+              strokeDashoffset={-dash}
+              strokeLinecap="round"
+            />
+          ) : null}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-2xl font-extrabold tabular-nums">{Math.round(pct * 100)}%</span>
+        </div>
+      </div>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold">{label}</p>
+        {sub ? <p className="mt-1 text-xs text-muted-foreground">{sub}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+function CoverageGauge({ covered, total }: { covered: number; total: number }) {
+  const r = 68;
+  const c = 2 * Math.PI * r;
+  const pct = total > 0 ? covered / total : 0;
+  const dash = pct * c;
+  return (
+    <div className="flex flex-col items-center text-center">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Planned demand covered</p>
+      <svg viewBox="0 0 170 170" className="my-2 h-44 w-44">
+        <circle cx="85" cy="85" r={r} fill="none" stroke="currentColor" className="text-muted/60" strokeWidth="14" />
+        <circle
+          cx="85"
+          cy="85"
+          r={r}
+          fill="none"
+          stroke="currentColor"
+          className="text-primary"
+          strokeWidth="14"
+          strokeDasharray={`${dash} ${c}`}
+          strokeLinecap="round"
+          transform="rotate(-90 85 85)"
+        />
+        <text x="85" y="82" textAnchor="middle" className="fill-foreground text-[34px] font-extrabold">
+          {Math.round(pct * 100)}%
+        </text>
+        <text x="85" y="104" textAnchor="middle" className="fill-muted-foreground text-[11px]">
+          {covered} of {total} lines on hand
+        </text>
+      </svg>
+      <p className="text-xs text-muted-foreground">Upcoming ingredient lines covered by current pantry stock</p>
+    </div>
+  );
+}
+
+function GoalRow({
+  label,
+  current,
+  next,
+  remaining,
+  progress,
+  note,
+}: {
+  label: string;
+  current: number;
+  next: number | null;
+  remaining: number;
+  progress: number;
+  note: string;
+}) {
   return (
     <div className="rounded-xl border bg-card p-3 shadow-sm">
-      <div
-        className="flex h-28 items-end gap-1"
-        role="img"
-        aria-label={`Meals cooked per period, total ${total}`}
-      >
-        {buckets.map((bucket, index) => (
-          <div
-            key={`${bucket.label}-${index}`}
-            className="flex min-w-0 flex-1 flex-col items-center gap-1"
-            title={`${bucket.label}: ${bucket.count}`}
-          >
-            <span className="text-[10px] font-bold tabular-nums text-muted-foreground">
-              {bucket.count > 0 ? bucket.count : ""}
-            </span>
-            <div className="flex h-16 w-full items-end">
-              <div
-                className="w-full rounded-t bg-primary/80"
-                style={{ height: `${Math.max(2, (bucket.count / max) * 100)}%` }}
-              />
-            </div>
-            <span className="w-full truncate text-center text-[9px] text-muted-foreground">
-              {bucket.label}
-            </span>
-          </div>
-        ))}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold">{label}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>
+        </div>
+        <div className="shrink-0 text-right">
+          {next !== null ? (
+            <>
+              <p className="text-sm font-extrabold tabular-nums text-primary">{remaining} to go</p>
+              <p className="text-[11px] text-muted-foreground tabular-nums">{current}/{next}</p>
+            </>
+          ) : (
+            <p className="text-sm font-extrabold text-primary">Complete</p>
+          )}
+        </div>
       </div>
+      {next !== null ? (
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(progress * 100)}%` }} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -161,6 +423,7 @@ export function StatsView({
   items,
   holds,
   ingredientLines,
+  planChanges,
 }: Props) {
   const today = useToday();
   const router = useRouter();
@@ -177,25 +440,28 @@ export function StatsView({
     const range = periodRange(period, today);
     const monthRange = { start: monthStart(today), end: today };
 
-    const recipeByType = new Map(
-      recipes.map((recipe) => [recipe.id, recipe.recipe_type]),
-    );
+    const recipeByType = new Map(recipes.map((recipe) => [recipe.id, recipe.recipe_type]));
     const occurrences = cookedOccurrences(meals, range, recipeByType);
     const monthOccurrences = cookedOccurrences(meals, monthRange, recipeByType);
     const allTime = cookedOccurrences(meals, { start: null, end: today }, recipeByType);
     const allDates = cookedDates(meals, recipeByType);
     const noCook = noCookDates(meals, range, recipeByType);
     const favorites = favoriteMeals(occurrences);
-    const uniqueRecipes = new Set(
-      occurrences.map((occ) => occ.recipeId).filter(Boolean),
-    ).size;
+    const uniqueRecipes = new Set(occurrences.map((occ) => occ.recipeId).filter(Boolean)).size;
+    const allTimeUniqueRecipes = new Set(allTime.map((occ) => occ.recipeId).filter(Boolean)).size;
     const buckets = cookedBuckets(occurrences, range, period);
     const activeDay = mostActiveWeekday(occurrences);
     const firstCooked = firstCookedByRecipe(meals, recipeByType);
     const newTried = newRecipesTried(firstCooked, range);
     const milestones = milestoneState(allTime.length);
     const planning = planningStats(meals, range, today, recipeByType);
+    const allTimePlanning = planningStats(meals, { start: null, end: today }, today, recipeByType);
     const otherMeals = otherMealOccurrences(meals, range);
+    const planChangeCount = planChanges.filter((row) => {
+      const iso = localDateOfTimestamp(row.created_at);
+      if (range.start !== null && iso < range.start) return false;
+      return iso <= range.end;
+    }).length;
 
     const periodDays =
       range.start === null
@@ -205,8 +471,6 @@ export function StatsView({
     const avgPerWeek = occurrences.length / weeksInPeriod;
 
     const recipeNames = new Map(recipes.map((recipe) => [recipe.id, recipe.name]));
-    // Most recent first-cook among this period's new recipes (dates are
-    // YYYY-MM-DD, so lexicographic comparison works).
     const lastNewTriedId =
       newTried.length === 0
         ? null
@@ -217,9 +481,7 @@ export function StatsView({
             const latestDate = firstCooked.get(latest);
             return latestDate && date > latestDate ? id : latest;
           }, null);
-    const lastNewTriedName = lastNewTriedId
-      ? (recipeNames.get(lastNewTriedId) ?? "Recipe")
-      : null;
+    const lastNewTriedName = lastNewTriedId ? (recipeNames.get(lastNewTriedId) ?? "Recipe") : null;
     const itemNameById = new Map(items.map((item) => [item.id, item.name]));
 
     const upcomingRows = meals.filter(
@@ -229,12 +491,8 @@ export function StatsView({
         meal.kind === null &&
         scheduledDate(meal) >= today,
     );
-    const upcomingDayKeys = new Set(
-      upcomingRows.map((meal) => `${meal.week_start}:${meal.day_index}`),
-    );
-    const upcomingRecipeIds = new Set(
-      upcomingRows.map((meal) => meal.recipe_id as string),
-    );
+    const upcomingDayKeys = new Set(upcomingRows.map((meal) => `${meal.week_start}:${meal.day_index}`));
+    const upcomingRecipeIds = new Set(upcomingRows.map((meal) => meal.recipe_id as string));
     const upcomingLines = ingredientLines
       .filter((line) => upcomingRecipeIds.has(line.recipe_id))
       .map((line) => ({
@@ -263,18 +521,21 @@ export function StatsView({
       noCookCount: noCook.size,
       favorites,
       uniqueRecipes,
+      allTimeUniqueRecipes,
       buckets,
       activeDay,
       newTried,
       lastNewTriedName,
       milestones,
       planning,
+      allTimePlanning,
       otherMeals,
+      planChangeCount,
       avgPerWeek,
       recipeNames,
       snapshot,
     };
-  }, [meals, recipes, items, holds, ingredientLines, period, today]);
+  }, [meals, recipes, items, holds, ingredientLines, planChanges, period, today]);
 
   function setPeriod(value: StatsPeriod) {
     router.replace(`/stats?period=${value}`, { scroll: false });
@@ -283,22 +544,26 @@ export function StatsView({
   const favoriteLimit = showAllFavorites ? stats.favorites.length : 5;
   const coveragePct =
     stats.snapshot.coverage && stats.snapshot.coverage.total > 0
-      ? Math.round(
-          (stats.snapshot.coverage.covered / stats.snapshot.coverage.total) * 100,
-        )
+      ? Math.round((stats.snapshot.coverage.covered / stats.snapshot.coverage.total) * 100)
       : null;
 
+  const mealsGoal = nextGoal(stats.allTimeCount, [1, 10, 25, 50, 100, 250, 500]);
+  const streakGoal = nextGoal(stats.streak, [3, 7, 14, 30, 60, 90, 180, 365]);
+  const varietyGoal = nextGoal(stats.allTimeUniqueRecipes, [1, 5, 10, 25, 50, 100]);
+  const planningGoal = nextGoal(stats.allTimePlanning.weeksWithPlans, [4, 8, 12, 26, 52]);
+
+  const sparkBuckets = stats.buckets.map((b) => b.count);
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-lg font-extrabold">Stats</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight">Stats</h1>
           <p className="text-xs text-muted-foreground">
-            Showing {periodLabel(period).toLowerCase()} · cooked meals use each
-            confirmation date
+            Showing {periodLabel(period).toLowerCase()} · cooked meals use each confirmation date
           </p>
         </div>
-        <div role="radiogroup" aria-label="Period" className="inline-flex overflow-hidden rounded-md border">
+        <div role="radiogroup" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border bg-card p-1 shadow-sm">
           {PERIODS.map(({ value, label }) => (
             <button
               key={value}
@@ -307,10 +572,10 @@ export function StatsView({
               aria-checked={period === value}
               onClick={() => setPeriod(value)}
               className={cn(
-                "px-3 py-1.5 text-xs font-semibold",
+                "rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
                 period === value
                   ? "bg-primary text-primary-foreground"
-                  : "bg-background text-muted-foreground hover:bg-accent",
+                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
             >
               {label}
@@ -319,350 +584,401 @@ export function StatsView({
         </div>
       </div>
 
-      {/* Overview */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <StatCard
-          label="Meals cooked"
-          value={stats.occurrences.length}
-          sub={periodLabel(period)}
-        />
-        <StatCard
-          label="Meals this month"
-          value={stats.monthCount}
-          sub="Current calendar month"
-        />
-        <StatCard
-          label="Unique recipes"
-          value={stats.uniqueRecipes}
-          sub={periodLabel(period)}
-        />
-        <StatCard
-          label="Cooking streak"
-          value={stats.streak}
-          sub={stats.streak === 1 ? "day in a row" : "days in a row"}
-        />
-        <StatCard
-          label="No Cooking Days"
-          value={stats.noCookCount}
-          sub={`${periodLabel(period)} · planned non-cook days`}
-          className="border-dashed bg-muted/30"
-        />
-      </div>
-
-      {/* Favorites */}
-      <Section title="Your Favorite Meals">
-        {stats.favorites.length === 0 ? (
-          <EmptyHint>
-            Cook a meal and mark it made — favorites will build up here as
-            meals are cooked.
-          </EmptyHint>
-        ) : (
-          <ol className="divide-y rounded-xl border bg-card shadow-sm">
-            {stats.favorites.slice(0, favoriteLimit).map((fav, index) => (
-              <li key={fav.recipeId} className="flex items-center gap-3 px-3 py-2">
-                <span className="w-5 shrink-0 text-center text-xs font-extrabold tabular-nums text-muted-foreground">
-                  {index + 1}
-                </span>
-                <Link
-                  href={`/recipes/${fav.recipeId}`}
-                  className="min-w-0 flex-1 truncate text-sm font-semibold hover:underline"
-                >
-                  {stats.recipeNames.get(fav.recipeId) ?? "Recipe"}
-                </Link>
-                <span className="shrink-0 text-xs font-bold tabular-nums">
-                  {fav.count}×
-                </span>
-                <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:block">
-                  last {fmtDate(fav.lastCooked)}
-                </span>
-              </li>
-            ))}
-          </ol>
-        )}
-        {stats.favorites.length > 5 ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-xs"
-            onClick={() => setShowAllFavorites((prev) => !prev)}
-          >
-            {showAllFavorites ? "Show top 5" : `Show all ${stats.favorites.length}`}
-            <ChevronRight className={cn("h-3.5 w-3.5", showAllFavorites && "rotate-90")} />
-          </Button>
-        ) : null}
+      <Section title="Overview" hint="Your cooking at a glance">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <StatCard
+            label="Meals cooked"
+            value={stats.occurrences.length}
+            sub={periodLabel(period)}
+            icon={<Flame className="h-4 w-4" />}
+            spark={sparkBuckets.length > 1 ? sparkBuckets : undefined}
+          />
+          <StatCard
+            label="Meals this month"
+            value={stats.monthCount}
+            sub="Current calendar month"
+            icon={<Sparkles className="h-4 w-4" />}
+          />
+          <StatCard
+            label="Unique recipes"
+            value={stats.uniqueRecipes}
+            sub={periodLabel(period)}
+            icon={<Leaf className="h-4 w-4" />}
+          />
+          <StatCard
+            label="Cooking streak"
+            value={stats.streak}
+            sub={stats.streak === 1 ? "day in a row" : "days in a row"}
+            icon={<Trophy className="h-4 w-4" />}
+          />
+          <StatCard
+            label="No cooking days"
+            value={stats.noCookCount}
+            sub={`${periodLabel(period)} · planned non-cook days`}
+            className="border-dashed bg-muted/20"
+          />
+        </div>
       </Section>
 
-      {/* Cooking habits */}
-      <Section title="Cooking Habits">
+      <Section title="Cooking habits" hint={`Avg ${stats.avgPerWeek.toFixed(1)} meals / week ${periodLabel(period).toLowerCase()}`}>
         {stats.occurrences.length === 0 ? (
-          <EmptyHint>
-            No cooked meals in this period yet — mark a planned meal as made
-            and it will show up here.
-          </EmptyHint>
+          <EmptyHint>No cooked meals in this period yet — mark a planned meal as made and it will show up here.</EmptyHint>
         ) : (
-          <div className="space-y-3">
-            <BarChart buckets={stats.buckets} />
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <StatCard
-                label="Avg per week"
-                value={stats.avgPerWeek.toFixed(1)}
-                sub={periodLabel(period)}
-              />
-              <StatCard
-                label="Most active day"
-                value={stats.activeDay?.label ?? "—"}
-                sub={
-                  stats.activeDay
-                    ? `${stats.activeDay.count} cooked`
-                    : "No data yet"
-                }
-              />
-              <StatCard
-                label="Different recipes"
-                value={stats.uniqueRecipes}
-                sub="Cooked this period"
-              />
-              <StatCard
-                label="New recipes tried"
-                value={stats.newTried.length}
-                sub={stats.lastNewTriedName ?? "First cooks in this period"}
-              />
-            </div>
-            <div className="rounded-xl border bg-card p-3 shadow-sm">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Milestones · {stats.allTimeCount} meals cooked all-time
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {stats.milestones.achieved.length === 0 ? (
-                  <span className="text-xs text-muted-foreground">
-                    Your first milestone is 25 meals cooked.
-                  </span>
-                ) : (
-                  stats.milestones.achieved.map((level) => (
-                    <span
-                      key={level}
-                      className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary"
-                    >
-                      <Flame className="h-3 w-3" /> {level}
-                    </span>
-                  ))
-                )}
+          <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
+            <BarChart buckets={stats.buckets} period={period} />
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <MiniStat label="Avg per week" value={stats.avgPerWeek.toFixed(1)} sub={periodLabel(period)} />
+                <MiniStat
+                  label="Most active day"
+                  value={stats.activeDay ? <>{stats.activeDay.label} <span className="text-primary text-sm">· {stats.activeDay.count}</span></> : "—"}
+                  sub={stats.activeDay ? `${stats.activeDay.count} cooked on ${stats.activeDay.label}s` : "No data yet"}
+                />
+                <MiniStat label="Different recipes" value={stats.uniqueRecipes} sub="Cooked this period" />
+                <MiniStat
+                  label="New recipes tried"
+                  value={stats.newTried.length}
+                  sub={stats.lastNewTriedName ? `Latest: ${stats.lastNewTriedName}` : "First cooks in this period"}
+                />
+              </div>
+
+              <div className="rounded-xl border border-primary/25 bg-primary/5 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-500">
+                      <Flame className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold">
+                        {stats.milestones.next !== null ? `Next milestone: ${stats.milestones.next} meals` : "All milestones reached"}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {stats.milestones.next !== null
+                          ? `${stats.milestones.next - stats.allTimeCount} more to go`
+                          : `${stats.allTimeCount} meals cooked all-time`}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xl font-extrabold tabular-nums text-primary">
+                      {stats.allTimeCount}
+                      {stats.milestones.next !== null ? <span className="text-sm text-muted-foreground">/{stats.milestones.next}</span> : null}
+                    </p>
+                    {stats.milestones.next !== null ? (
+                      <p className="text-[11px] text-muted-foreground">{Math.round(stats.milestones.progress * 100)}% there</p>
+                    ) : null}
+                  </div>
+                </div>
                 {stats.milestones.next !== null ? (
-                  <span className="text-xs text-muted-foreground">
-                    {stats.milestones.next - stats.allTimeCount} to your{" "}
-                    {stats.milestones.next}-meal milestone
-                  </span>
+                  <>
+                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(stats.milestones.progress * 100)}%` }} />
+                    </div>
+                    <div className="mt-1.5 flex justify-between text-[10px] text-muted-foreground">
+                      <span>0</span>
+                      <span>{Math.round(stats.milestones.next / 2)}</span>
+                      <span>{stats.milestones.next} meals</span>
+                    </div>
+                  </>
                 ) : null}
               </div>
-              {stats.milestones.next !== null ? (
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary"
-                    style={{
-                      width: `${Math.round(stats.milestones.progress * 100)}%`,
-                    }}
-                  />
-                </div>
-              ) : null}
             </div>
           </div>
         )}
       </Section>
 
-      {/* Meal planning */}
-      <Section title="Meal Planning">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatCard
-            label="Meals planned"
-            value={stats.planning.planned}
-            sub={periodLabel(period)}
-          />
-          <StatCard
-            label="Completed"
-            value={stats.planning.cooked}
-            sub="Planned meals marked made"
-          />
-          <StatCard
-            label="No Cooking"
-            value={stats.planning.noCook}
-            sub="Planned non-cook entries"
-            className="border-dashed bg-muted/30"
-          />
-          <StatCard
-            label="Weeks with plans"
-            value={stats.planning.weeksWithPlans}
-            sub={periodLabel(period)}
-          />
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {stats.planning.completionRate !== null ? (
-            <>
-              <span className="font-bold text-foreground">
-                {Math.round(stats.planning.completionRate * 100)}%
-              </span>{" "}
-              of past home-cooking plans completed (
-              {stats.planning.completedPast} of{" "}
-              {stats.planning.completedPast + stats.planning.unresolvedPast}).
-              Eating out ({stats.planning.eatingOut}) and meal kits (
-              {stats.planning.mealKit}) aren&apos;t counted as misses.
-            </>
-          ) : (
-            <>Not enough past home-cooking plans yet for a completion rate.</>
-          )}
-        </p>
-        {stats.planning.mostPlanned.length > 0 ? (
-          <ol className="divide-y rounded-xl border bg-card shadow-sm">
-            {stats.planning.mostPlanned.slice(0, 5).map((entry, index) => (
-              <li key={entry.recipeId} className="flex items-center gap-3 px-3 py-2">
-                <span className="w-5 shrink-0 text-center text-xs font-extrabold tabular-nums text-muted-foreground">
-                  {index + 1}
-                </span>
-                <Link
-                  href={`/recipes/${entry.recipeId}`}
-                  className="min-w-0 flex-1 truncate text-sm font-semibold hover:underline"
-                >
-                  {stats.recipeNames.get(entry.recipeId) ?? "Recipe"}
-                </Link>
-                <span className="shrink-0 text-[11px] text-muted-foreground">
-                  planned {entry.planned}× · cooked {entry.cooked}×
-                </span>
-              </li>
-            ))}
-          </ol>
+      <Section
+        title="Your favorite meals"
+        hint={stats.favorites.length > 0 ? "The meals you cook most often" : undefined}
+        action={
+          stats.favorites.length > 5 ? (
+            <Button variant="ghost" size="sm" className="text-xs" onClick={() => setShowAllFavorites((p) => !p)}>
+              {showAllFavorites ? "Show top 5" : `Show all ${stats.favorites.length}`}
+              <ChevronRight className={cn("h-3.5 w-3.5", showAllFavorites && "rotate-90")} />
+            </Button>
+          ) : null
+        }
+      >
+        {stats.favorites.length === 0 ? (
+          <EmptyHint>Cook a meal and mark it made — favorites will build up here.</EmptyHint>
         ) : (
-          <EmptyHint>Plan a few meals to see your most-planned recipes.</EmptyHint>
+          <div className="rounded-xl border bg-card shadow-sm">
+            <ul className="divide-y">
+              {stats.favorites.slice(0, favoriteLimit).map((fav, index) => {
+                const maxCount = stats.favorites[0]?.count ?? 1;
+                return (
+                  <li key={fav.recipeId} className="grid grid-cols-[24px_1fr_auto] items-center gap-3 px-4 py-3">
+                    <span className="text-center text-sm font-bold tabular-nums text-muted-foreground">{index + 1}</span>
+                    <div className="min-w-0">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <Link href={`/recipes/${fav.recipeId}`} className="truncate text-sm font-semibold hover:underline">
+                          {stats.recipeNames.get(fav.recipeId) ?? "Recipe"}
+                        </Link>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">last cooked {fmtDate(fav.lastCooked)}</p>
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                        <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(6, (fav.count / maxCount) * 100)}%` }} />
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-base font-extrabold tabular-nums text-primary">{fav.count}×</p>
+                      <p className="text-[10px] text-muted-foreground">cooked</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </Section>
 
-      {/* Other Meals */}
-      <Section title="Other Meals">
-        {stats.otherMeals.total === 0 ? (
-          <EmptyHint>
-            Mark an Other Meal as made to see what you actually ate here.
-          </EmptyHint>
-        ) : (
-          <div className="space-y-3">
+      <Section title="Meal planning" hint="How reliable your plans are">
+        <div className="grid gap-4 xl:grid-cols-2">
+          <div className="rounded-xl border bg-card p-4 shadow-sm space-y-4">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <StatCard
-                label="Meals eaten"
-                value={stats.otherMeals.total}
-                sub={periodLabel(period)}
-              />
-              <StatCard
-                label="Cooking"
-                value={stats.otherMeals.cooking}
-                sub="Cooking-classified meals"
-              />
-              <StatCard
-                label="No Cooking"
-                value={stats.otherMeals.noCook}
-                sub="Cooking-free meals"
-                className="border-dashed bg-muted/30"
-              />
+              <MiniStat label="Meals planned" value={stats.planning.planned} sub={periodLabel(period)} />
+              <MiniStat label="Completed" value={stats.planning.cooked} sub="Planned meals marked made" />
+              <MiniStat label="No cooking" value={stats.planning.noCook} sub="Planned non-cook entries" />
+              <MiniStat label="Eating out" value={stats.planning.eatingOut} sub="Planned eating-out meals" />
+              <MiniStat label="Weeks with plans" value={stats.planning.weeksWithPlans} sub={periodLabel(period)} />
+              <MiniStat label="Plan changes" value={stats.planChangeCount} sub="Future only · edits/swaps tracked from now on" />
             </div>
-            <ol className="divide-y rounded-xl border bg-card shadow-sm">
-              {stats.otherMeals.byName.slice(0, 5).map((entry, index) => (
-                <li key={entry.name} className="flex items-center gap-3 px-3 py-2">
-                  <span className="w-5 shrink-0 text-center text-xs font-extrabold tabular-nums text-muted-foreground">
-                    {index + 1}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-                    {entry.name}
-                  </span>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">
-                    eaten {entry.count}×
-                  </span>
-                  <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:block">
-                    last {fmtDate(entry.lastEaten)}
-                  </span>
-                </li>
-              ))}
-            </ol>
-            {stats.otherMeals.byName.length > 5 ? (
-              <p className="text-xs text-muted-foreground">
-                +{stats.otherMeals.byName.length - 5} more meal
-                {stats.otherMeals.byName.length - 5 === 1 ? "" : "s"}
-              </p>
-            ) : null}
+            {stats.planning.completionRate !== null ? (
+              <div className="space-y-3">
+                <Donut
+                  value={stats.planning.completedPast}
+                  total={stats.planning.completedPast + stats.planning.unresolvedPast}
+                  label={`${Math.round(stats.planning.completionRate * 100)}% follow-through`}
+                  sub={`${stats.planning.completedPast} of ${stats.planning.completedPast + stats.planning.unresolvedPast} past home-cooking plans completed`}
+                />
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-primary" />Completed {stats.planning.completedPast}</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-destructive/70" />Missed {stats.planning.unresolvedPast}</span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Eating out ({stats.planning.eatingOut}) and meal kits ({stats.planning.mealKit}) aren&apos;t counted as misses.
+                </p>
+              </div>
+            ) : (
+              <EmptyHint>Not enough past home-cooking plans yet for a completion rate.</EmptyHint>
+            )}
+          </div>
+
+          <div className="rounded-xl border bg-card p-4 shadow-sm">
+            <p className="text-sm font-semibold">Planned vs. cooked</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">How often planned meals actually got made</p>
+            {stats.planning.mostPlanned.length === 0 ? (
+              <div className="mt-4"><EmptyHint>Plan a few meals to see your most-planned recipes.</EmptyHint></div>
+            ) : (
+              <ul className="mt-3 divide-y">
+                {stats.planning.mostPlanned.slice(0, 5).map((entry, index) => (
+                  <li key={entry.recipeId} className="grid grid-cols-[24px_1fr_auto] items-center gap-3 py-2.5">
+                    <span className="text-center text-sm font-bold tabular-nums text-muted-foreground">{index + 1}</span>
+                    <Link href={`/recipes/${entry.recipeId}`} className="min-w-0 truncate text-sm font-semibold hover:underline">
+                      {stats.recipeNames.get(entry.recipeId) ?? "Recipe"}
+                    </Link>
+                    <span className="rounded-md bg-primary/10 px-2 py-1 text-[11px] font-bold tabular-nums text-primary">
+                      {entry.cooked} / {entry.planned}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-3 text-[11px] text-muted-foreground">Format: cooked / planned</p>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Other meals" hint="Eaten out, takeout & leftovers">
+        {stats.otherMeals.total === 0 ? (
+          <EmptyHint>Mark an Other Meal as made to see what you actually ate here.</EmptyHint>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <StatCard label="Meals eaten" value={stats.otherMeals.total} sub={periodLabel(period)} />
+              <StatCard label="Cooking" value={stats.otherMeals.cooking} sub="Cooking-classified meals" />
+              <StatCard label="No cooking" value={stats.otherMeals.noCook} sub="Cooking-free meals" className="border-dashed bg-muted/20" />
+            </div>
+            <div className="rounded-xl border bg-card shadow-sm">
+              <ul className="divide-y">
+                {stats.otherMeals.byName.slice(0, 5).map((entry, index) => {
+                  const max = stats.otherMeals.byName[0]?.count ?? 1;
+                  return (
+                    <li key={entry.name} className="grid grid-cols-[24px_1fr_auto] items-center gap-3 px-4 py-3">
+                      <span className="text-center text-sm font-bold tabular-nums text-muted-foreground">{index + 1}</span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{entry.name}</p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">last {fmtDate(entry.lastEaten)}</p>
+                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                          <div className="h-full rounded-full bg-sky-500" style={{ width: `${Math.max(6, (entry.count / max) * 100)}%` }} />
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-base font-extrabold tabular-nums text-sky-600 dark:text-sky-400">{entry.count}×</p>
+                        <p className="text-[10px] text-muted-foreground">eaten</p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           </div>
         )}
       </Section>
 
-      {/* Pantry insights */}
-      <Section title="Pantry Insights">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <StatCard
-            label="Expiring soon"
-            value={stats.snapshot.expiringSoonCount}
-            sub="Within 3 days"
-          />
-          <StatCard
-            label="Expired"
-            value={stats.snapshot.expiredCount}
-            sub="Past expiration date"
-          />
-          <StatCard
-            label="Planned demand covered"
-            value={
-              coveragePct !== null ? `${coveragePct}%` : "—"
-            }
-            sub={
-              stats.snapshot.coverage
-                ? `${stats.snapshot.coverage.covered} of ${stats.snapshot.coverage.total} upcoming ingredient lines on hand`
-                : "No upcoming planned recipes"
-            }
-          />
+      <Section title="Pantry insights" hint="Stock health & what needs attention">
+        <div className="grid gap-4 xl:grid-cols-[1.1fr_1fr]">
+          <div className="rounded-xl border bg-card p-4 shadow-sm">
+            {stats.snapshot.coverage ? (
+              <CoverageGauge covered={stats.snapshot.coverage.covered} total={stats.snapshot.coverage.total} />
+            ) : (
+              <div className="flex flex-col items-center py-6 text-center">
+                <ShoppingBasket className="h-8 w-8 text-muted-foreground" />
+                <p className="mt-2 text-sm font-semibold">No upcoming planned recipes</p>
+                <p className="mt-1 text-xs text-muted-foreground">Plan meals to see how well your pantry covers them.</p>
+              </div>
+            )}
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">Expiring soon</p>
+                <p className="mt-1 text-2xl font-extrabold tabular-nums text-amber-700 dark:text-amber-300">{stats.snapshot.expiringSoonCount}</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">Within 3 days</p>
+              </div>
+              <div className="rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-destructive">Expired</p>
+                <p className="mt-1 text-2xl font-extrabold tabular-nums text-destructive">{stats.snapshot.expiredCount}</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">Past expiration date</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="rounded-xl border bg-card p-4 shadow-sm">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-destructive" />
+                <h3 className="text-sm font-semibold">Expired — {stats.snapshot.expiredCount} item{stats.snapshot.expiredCount === 1 ? "" : "s"}</h3>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">Past their expiration date · remove or replace</p>
+              {stats.snapshot.expiredNames.length > 0 ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {stats.snapshot.expiredNames.map((name) => (
+                    <span key={name} className="rounded-md border border-destructive/25 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-destructive">
+                      {name}
+                    </span>
+                  ))}
+                  {stats.snapshot.expiredCount > stats.snapshot.expiredNames.length ? (
+                    <span className="rounded-md border border-destructive/15 bg-destructive/5 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                      +{stats.snapshot.expiredCount - stats.snapshot.expiredNames.length} more
+                    </span>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="mt-3 text-xs text-muted-foreground">No expired items. Nice.</p>
+              )}
+            </div>
+
+            <div className="rounded-xl border bg-card p-4 shadow-sm">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+                <h3 className="text-sm font-semibold">Expiring soon — {stats.snapshot.expiringSoonCount} item{stats.snapshot.expiringSoonCount === 1 ? "" : "s"}</h3>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">Use within 3 days</p>
+              {stats.snapshot.expiringSoonNames.length > 0 ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {stats.snapshot.expiringSoonNames.map((name) => (
+                    <span key={name} className="rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                      {name}
+                    </span>
+                  ))}
+                  {stats.snapshot.expiringSoonCount > stats.snapshot.expiringSoonNames.length ? (
+                    <span className="rounded-md border border-amber-500/15 bg-amber-500/5 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                      +{stats.snapshot.expiringSoonCount - stats.snapshot.expiringSoonNames.length} more
+                    </span>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="mt-3 text-xs text-muted-foreground">Nothing expiring in the next 3 days.</p>
+              )}
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              <RotateCcw className="mr-1 inline h-3 w-3 align-[-2px]" />
+              Coverage uses your pantry&apos;s canonical ingredient pools, with stock reserved for other planned days set aside. Ingredient consumption isn&apos;t tracked yet, so usage stats aren&apos;t shown.
+            </p>
+          </div>
         </div>
-        {stats.snapshot.expiringSoonNames.length > 0 ||
-        stats.snapshot.expiredNames.length > 0 ? (
-          <div className="rounded-xl border bg-card p-3 text-xs shadow-sm">
-            <p className="flex items-center gap-1.5 font-semibold">
-              <ShoppingBasket className="h-3.5 w-3.5 text-muted-foreground" />
-              Heads up
-            </p>
-            <p className="mt-1 text-muted-foreground">
-              {stats.snapshot.expiredNames.length > 0
-                ? `Expired: ${stats.snapshot.expiredNames.join(", ")}${
-                    stats.snapshot.expiredCount > stats.snapshot.expiredNames.length
-                      ? ` +${stats.snapshot.expiredCount - stats.snapshot.expiredNames.length} more`
-                      : ""
-                  }. `
-                : ""}
-              {stats.snapshot.expiringSoonNames.length > 0
-                ? `Expiring soon: ${stats.snapshot.expiringSoonNames.join(", ")}${
-                    stats.snapshot.expiringSoonCount >
-                    stats.snapshot.expiringSoonNames.length
-                      ? ` +${stats.snapshot.expiringSoonCount - stats.snapshot.expiringSoonNames.length} more`
-                      : ""
-                  }.`
-                : ""}
-            </p>
-            <p className="mt-1.5 text-[11px] text-muted-foreground">
-              Coverage uses your pantry&apos;s canonical ingredient pools with
-              stock reserved for other planned days set aside.{" "}
-              <RotateCcw className="inline h-3 w-3" /> Ingredient consumption
-              isn&apos;t tracked yet, so usage stats aren&apos;t shown.
+      </Section>
+
+      <Section title="Next goals" hint="Phase 1 progress — the next step in each path (based on data you already have)">
+        <div className="grid gap-3 md:grid-cols-2">
+          <GoalRow
+            label="Meals cooked"
+            current={stats.allTimeCount}
+            next={mealsGoal.next}
+            remaining={mealsGoal.remaining}
+            progress={mealsGoal.progress}
+            note="Total home-cooked meals marked made."
+          />
+          <GoalRow
+            label="Cooking streak"
+            current={stats.streak}
+            next={streakGoal.next}
+            remaining={streakGoal.remaining}
+            progress={streakGoal.progress}
+            note={stats.streak === 1 ? "1 day in a row — keep it going." : `${stats.streak} days in a row.`}
+          />
+          <GoalRow
+            label="Recipe variety"
+            current={stats.allTimeUniqueRecipes}
+            next={varietyGoal.next}
+            remaining={varietyGoal.remaining}
+            progress={varietyGoal.progress}
+            note="Different recipes you've cooked."
+          />
+          <GoalRow
+            label="Planning reliability"
+            current={stats.allTimePlanning.weeksWithPlans}
+            next={planningGoal.next}
+            remaining={planningGoal.remaining}
+            progress={planningGoal.progress}
+            note={
+              stats.allTimePlanning.completionRate !== null
+                ? `${Math.round(stats.allTimePlanning.completionRate * 100)}% of past home-cooking plans completed.`
+                : "Plan and complete meals to build this up."
+            }
+          />
+          <div className="rounded-xl border bg-card p-3 shadow-sm md:col-span-2">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">Pantry stewardship</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {stats.snapshot.expiredCount > 0
+                    ? `Clear ${stats.snapshot.expiredCount} expired item${stats.snapshot.expiredCount === 1 ? "" : "s"} to earn a Fresh Start.`
+                    : "No expired items right now — great job keeping the pantry fresh."}
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                {stats.snapshot.expiredCount > 0 ? (
+                  <p className="text-sm font-extrabold tabular-nums text-amber-600 dark:text-amber-400">{stats.snapshot.expiredCount} to clear</p>
+                ) : (
+                  <p className="text-sm font-extrabold text-primary">Fresh Start</p>
+                )}
+              </div>
+            </div>
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              <Target className="mr-1 inline h-3 w-3 align-[-2px]" />
+              Rescue/clean-pantry-week tracking isn&apos;t recorded yet (Phase 2). This shows what you can act on now.
             </p>
           </div>
-        ) : null}
-        {coveragePct !== null ? (
-          <div className="h-2 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary"
-              style={{ width: `${coveragePct}%` }}
-            />
-          </div>
-        ) : null}
+        </div>
       </Section>
     </div>
   );
 }
 
-/** Whole-day span between two local ISO dates, inclusive of neither end. */
 function daySpan(start: string, end: string): number {
-  const [ay, am, ad] = start.split("-").map(Number);
-  const [by, bm, bd] = end.split("-").map(Number);
-  return Math.round(
-    (Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86_400_000,
-  );
+  const [sy, sm, sd] = start.split("-").map(Number);
+  const [ey, em, ed] = end.split("-").map(Number);
+  const ms = Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd);
+  return Math.max(0, Math.round(ms / 86_400_000));
 }

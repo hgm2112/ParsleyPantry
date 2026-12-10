@@ -28,7 +28,7 @@ export function StatsSkeleton() {
 async function StatsContent() {
   const { supabase, householdId } = await requireDal();
 
-  const [mealsResult, recipesResult, inventoryResult, itemsResult, holdsResult] =
+  const [mealsResult, recipesResult, inventoryResult, itemsResult, holdsResult, planChangesResult] =
     await Promise.all([
       supabase
         .from("meal_plan_days")
@@ -53,6 +53,10 @@ async function StatsContent() {
       supabase
         .from("stock_holds")
         .select("item_id, quantity, unit, week_start, day_index")
+        .eq("household_id", householdId),
+      supabase
+        .from("plan_change_events")
+        .select("created_at")
         .eq("household_id", householdId),
     ]);
 
@@ -80,6 +84,7 @@ async function StatsContent() {
     week_start: string;
     day_index: number;
   }[];
+  const planChanges = (planChangesResult.data ?? []) as { created_at: string }[];
 
   // Ingredient lines for every planned, un-made recipe day — the client
   // filters to upcoming days once it knows today's local date.
@@ -114,6 +119,7 @@ async function StatsContent() {
       items={items}
       holds={holds}
       ingredientLines={ingredientLines}
+      planChanges={planChanges}
     />
   );
 }

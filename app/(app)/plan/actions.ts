@@ -72,6 +72,21 @@ async function releaseDayHolds(dal: Dal, weekStart: string, dayIndex: number) {
     .eq("day_index", dayIndex);
 }
 
+/** Logs a plan edit (future-only stats). Fail-open so tracking never blocks planning. */
+async function logPlanChange(
+  dal: Dal,
+  input: { weekStart: string; dayIndex: number; action: string },
+) {
+  const { error } = await dal.supabase.from("plan_change_events").insert({
+    household_id: dal.householdId,
+    user_id: dal.user.id,
+    week_start: input.weekStart,
+    day_index: input.dayIndex,
+    action: input.action,
+  });
+  if (error) console.error("plan change log failed", error.message);
+}
+
 export async function setMealDay(
   input: z.input<typeof setMealSchema>,
 ): Promise<ActionResult> {
@@ -115,6 +130,14 @@ export async function setMealDay(
     );
     if (error) return { ok: false, error: error.message };
 
+    if (changed) {
+      await logPlanChange(dal, {
+        weekStart: parsed.data.weekStart,
+        dayIndex: parsed.data.dayIndex,
+        action: parsed.data.recipeId ? "set_recipe" : "clear_recipe",
+      });
+    }
+
     revalidatePath("/plan");
     revalidatePath("/home");
     return { ok: true, data: null };
@@ -134,16 +157,22 @@ export async function saveMealNote(
     if (!parsed.success) return { ok: false, error: "Invalid note" };
     const dal = await requireDal();
     const kind = parsed.data.kind ?? null;
+    const note = parsed.data.note || null;
 
     const { data: existingRow } = await dal.supabase
       .from("meal_plan_days")
-      .select("recipe_id")
+      .select("recipe_id, note, kind, custom_meal_id")
       .eq("household_id", dal.householdId)
       .eq("week_start", parsed.data.weekStart)
       .eq("day_index", parsed.data.dayIndex)
       .maybeSingle();
-    const existingRecipeId =
-      (existingRow as { recipe_id: string | null } | null)?.recipe_id ?? null;
+    const existing = existingRow as {
+      recipe_id: string | null;
+      note: string | null;
+      kind: string | null;
+      custom_meal_id: string | null;
+    } | null;
+    const existingRecipeId = existing?.recipe_id ?? null;
     // A kind replaces the recipe: drop it and release its reservations.
     const replacesRecipe = kind !== null && existingRecipeId !== null;
     if (replacesRecipe) {
@@ -155,7 +184,7 @@ export async function saveMealNote(
         household_id: dal.householdId,
         week_start: parsed.data.weekStart,
         day_index: parsed.data.dayIndex,
-        note: parsed.data.note || null,
+        note,
         kind,
         custom_meal_id: null,
         custom_meal_name: null,
@@ -165,6 +194,19 @@ export async function saveMealNote(
       { onConflict: "household_id,week_start,day_index" },
     );
     if (error) return { ok: false, error: error.message };
+
+    const changed =
+      replacesRecipe ||
+      (existing?.note ?? null) !== note ||
+      (existing?.kind ?? null) !== kind ||
+      (kind !== null && (existing?.custom_meal_id ?? null) !== null);
+    if (changed) {
+      await logPlanChange(dal, {
+        weekStart: parsed.data.weekStart,
+        dayIndex: parsed.data.dayIndex,
+        action: "save_note",
+      });
+    }
 
     revalidatePath("/plan");
     revalidatePath("/home");
@@ -185,6 +227,14 @@ export async function clearMealDay(
     if (!parsed.success) return { ok: false, error: "Invalid day" };
     const dal = await requireDal();
 
+    const { data: existingRow } = await dal.supabase
+      .from("meal_plan_days")
+      .select("recipe_id, note, kind, custom_meal_id")
+      .eq("household_id", dal.householdId)
+      .eq("week_start", parsed.data.weekStart)
+      .eq("day_index", parsed.data.dayIndex)
+      .maybeSingle();
+
     await releaseDayHolds(dal, parsed.data.weekStart, parsed.data.dayIndex);
 
     const { error } = await dal.supabase
@@ -194,6 +244,14 @@ export async function clearMealDay(
       .eq("week_start", parsed.data.weekStart)
       .eq("day_index", parsed.data.dayIndex);
     if (error) return { ok: false, error: error.message };
+
+    if (existingRow) {
+      await logPlanChange(dal, {
+        weekStart: parsed.data.weekStart,
+        dayIndex: parsed.data.dayIndex,
+        action: "clear_day",
+      });
+    }
 
     revalidatePath("/plan");
     revalidatePath("/home");
@@ -1184,18 +1242,24 @@ export async function setCustomMealDay(
 
     const { data: existingRow } = await dal.supabase
       .from("meal_plan_days")
-      .select("recipe_id")
+      .select("recipe_id, custom_meal_id, custom_meal_name, kind, note")
       .eq("household_id", dal.householdId)
       .eq("week_start", parsed.data.weekStart)
       .eq("day_index", parsed.data.dayIndex)
       .maybeSingle();
-    const existing =
-      (existingRow as { recipe_id: string | null } | null)?.recipe_id ?? null;
+    const existing = existingRow as {
+      recipe_id: string | null;
+      custom_meal_id: string | null;
+      custom_meal_name: string | null;
+      kind: string | null;
+      note: string | null;
+    } | null;
 
-    if (existing !== null) {
+    if ((existing?.recipe_id ?? null) !== null) {
       await releaseDayHolds(dal, parsed.data.weekStart, parsed.data.dayIndex);
     }
 
+    const note = parsed.data.note || null;
     const { error } = await dal.supabase.from("meal_plan_days").upsert(
       {
         household_id: dal.householdId,
@@ -1203,7 +1267,7 @@ export async function setCustomMealDay(
         day_index: parsed.data.dayIndex,
         recipe_id: null,
         kind: null,
-        note: parsed.data.note || null,
+        note,
         custom_meal_id: customMealId,
         custom_meal_name: name,
         custom_meal_classification: classification,
@@ -1215,7 +1279,20 @@ export async function setCustomMealDay(
     );
     if (error) return { ok: false, error: error.message };
 
-    // The above conflict key is intentionally corrected below at runtime.
+    const changed =
+      (existing?.recipe_id ?? null) !== null ||
+      (existing?.custom_meal_id ?? null) !== customMealId ||
+      (existing?.custom_meal_name ?? null) !== name ||
+      (existing?.kind ?? null) !== null ||
+      (existing?.note ?? null) !== note;
+    if (changed) {
+      await logPlanChange(dal, {
+        weekStart: parsed.data.weekStart,
+        dayIndex: parsed.data.dayIndex,
+        action: "set_custom_meal",
+      });
+    }
+
     revalidatePath("/plan");
     revalidatePath("/home");
     return { ok: true, data: { name } };
