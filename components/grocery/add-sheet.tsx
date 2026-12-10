@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Loader2, Plus, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Loader2, Minus, Plus, Search, Tag } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,20 +15,25 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   addGroceryItem,
   addManyGroceryItems,
+  assignAisle,
+  setGroceryItemStores,
+  setItemStoreAisle,
 } from "@/app/(app)/grocery/actions";
 import type { AddGroceryInput } from "@/app/(app)/grocery/actions";
 import { parseQuantityText } from "@/lib/stock";
-import { groupByItem, type ItemGroup } from "@/lib/batches";
-import type { CategoryRow, InventoryEntry } from "@/lib/types";
+import { groupByItem } from "@/lib/batches";
+import { cn } from "@/lib/utils";
+import type { CategoryRow, InventoryEntry, StoreAisleRow, StoreRow } from "@/lib/types";
 import type { GroceryRecipe } from "@/components/grocery/grocery-view";
 
 type Props = {
@@ -37,6 +42,12 @@ type Props = {
   inventory: InventoryEntry[];
   recipes: GroceryRecipe[];
   categories: CategoryRow[];
+  stores: StoreRow[];
+  aisles: StoreAisleRow[];
+  /** When opened from the search box, prefill the manual name. */
+  initialName?: string | null;
+  /** Which tab to show when opened. Defaults to manual. */
+  initialTab?: "manual" | "inventory" | "recipe";
   onAdded: () => void;
 };
 
@@ -46,23 +57,60 @@ export function AddGrocerySheet({
   inventory,
   recipes,
   categories,
+  stores,
+  aisles,
+  initialName,
+  initialTab = "manual",
   onAdded,
 }: Props) {
+  const [tab, setTab] = useState<"manual" | "inventory" | "recipe">(initialTab);
   const [search, setSearch] = useState("");
-  const [manualName, setManualName] = useState("");
-  const [manualQuantity, setManualQuantity] = useState("1");
+  const [manualName, setManualName] = useState(initialName ?? "");
+  const [manualQuantity, setManualQuantity] = useState(1);
   const [manualUnit, setManualUnit] = useState("");
   const [manualCategory, setManualCategory] = useState("__none");
+  const [saleOnly, setSaleOnly] = useState(false);
+  const [storeIds, setStoreIds] = useState<string[]>([]);
+  const [aisleByStore, setAisleByStore] = useState<Record<string, string | null>>({});
   const [busy, setBusy] = useState(false);
   const [recipeBusy, setRecipeBusy] = useState<string | null>(null);
 
-  /** Back to a blank sheet — run on close so a later open starts fresh. */
-  function reset() {
-    setSearch("");
-    setManualName("");
-    setManualQuantity("1");
+  useEffect(() => {
+    if (!open) return;
+    setTab(initialTab);
+    setManualName(initialName ?? "");
+    setManualQuantity(1);
     setManualUnit("");
     setManualCategory("__none");
+    setSaleOnly(false);
+    setStoreIds([]);
+    setAisleByStore({});
+    setSearch("");
+  }, [open, initialName, initialTab]);
+
+  const storeAisles = (storeId: string) =>
+    aisles
+      .filter((aisle) => aisle.store_id === storeId)
+      .sort((a, b) => a.sort_order - b.sort_order);
+
+  function toggleStore(storeId: string) {
+    setStoreIds((current) =>
+      current.includes(storeId)
+        ? current.filter((id) => id !== storeId)
+        : [...current, storeId],
+    );
+  }
+
+  function reset() {
+    setTab("manual");
+    setSearch("");
+    setManualName("");
+    setManualQuantity(1);
+    setManualUnit("");
+    setManualCategory("__none");
+    setSaleOnly(false);
+    setStoreIds([]);
+    setAisleByStore({});
   }
 
   function handleOpenChange(next: boolean) {
@@ -82,7 +130,7 @@ export function AddGrocerySheet({
     return groups.sort((a, b) => a.item.name.localeCompare(b.item.name));
   }, [inventory, search]);
 
-  async function addFromInventory(group: ItemGroup) {
+  async function addFromInventory(group: import("@/lib/batches").ItemGroup) {
     const result = await addGroceryItem({
       itemId: group.item.id,
       name: group.item.name,
@@ -99,8 +147,6 @@ export function AddGrocerySheet({
         ? `${result.data.name} added to list`
         : `${result.data.name} is already on the list`,
     );
-    // Clearing the filter brings the whole pantry back so the next pick is
-    // a fresh search instead of a leftover one.
     setSearch("");
     onAdded();
   }
@@ -135,172 +181,252 @@ export function AddGrocerySheet({
     onAdded();
   }
 
-  async function addManual(event: React.FormEvent) {
-    event.preventDefault();
+  async function addManual(event?: React.FormEvent) {
+    event?.preventDefault();
     const name = manualName.trim();
     if (!name) return;
     setBusy(true);
     const result = await addGroceryItem({
       name,
-      quantity: Number(manualQuantity) || 1,
+      quantity: manualQuantity || 1,
       unit: manualUnit.trim() || null,
       categoryId: manualCategory === "__none" ? null : manualCategory,
+      saleOnly,
       source: "manual",
     });
-    setBusy(false);
     if (!result.ok) {
+      setBusy(false);
       toast.error(result.error);
       return;
     }
-    toast.success(
-      result.data.created ? `${name} added` : `${name} is already on the list`,
-    );
+
+    if (storeIds.length > 0) {
+      const storeResult = await setGroceryItemStores(result.data.id, storeIds);
+      if (!storeResult.ok) {
+        setBusy(false);
+        toast.error(storeResult.error);
+        return;
+      }
+      for (const storeId of storeIds) {
+        const aisleId = aisleByStore[storeId];
+        if (!aisleId) continue;
+        const aisleResult = result.data.itemId
+          ? await setItemStoreAisle(result.data.itemId, storeId, aisleId)
+          : await assignAisle(result.data.id, storeId, aisleId);
+        if (!aisleResult.ok) {
+          setBusy(false);
+          toast.error(aisleResult.error);
+          return;
+        }
+      }
+    }
+
+    setBusy(false);
+    toast.success(result.data.created ? `${name} added` : `${name} is already on the list`);
     reset();
+    onOpenChange(false);
     onAdded();
   }
 
   return (
-    <Sheet open={open} onOpenChange={handleOpenChange}>
-      <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto gap-3">
-        <SheetHeader>
-          <SheetTitle>Add to grocery list</SheetTitle>
-          <SheetDescription>
-            Pull from pantry stock, a recipe, or type it in.
-          </SheetDescription>
-        </SheetHeader>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto gap-3">
+        <DialogHeader>
+          <DialogTitle>Add item</DialogTitle>
+          <DialogDescription className="sr-only">
+            Add an item to your shopping list.
+          </DialogDescription>
+        </DialogHeader>
 
-        <Tabs defaultValue="inventory" className="px-4">
+        <Tabs
+          value={tab}
+          onValueChange={(value) => setTab((value as "manual" | "inventory" | "recipe") ?? "manual")}
+        >
           <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="manual">Manual</TabsTrigger>
             <TabsTrigger value="inventory">Inventory</TabsTrigger>
             <TabsTrigger value="recipe">Recipe</TabsTrigger>
-            <TabsTrigger value="manual">Manual</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="inventory" className="space-y-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search your pantry"
-                className="pl-8"
-              />
-            </div>
-            <ul className="max-h-64 divide-y overflow-y-auto rounded-lg border">
-              {filteredInventory.length === 0 ? (
-                <li className="px-3 py-4 text-center text-sm text-muted-foreground">
-                  No pantry items match.
-                </li>
-              ) : (
-                filteredInventory.map((group) => (
-                  <li
-                    key={group.item.id}
-                    className="flex items-center gap-2 px-3 py-2"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">
-                        {group.item.name}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {group.totalQuantity} left · {group.locations.join(", ")}
-                      </p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void addFromInventory(group)}
-                    >
-                      <Plus /> Add
-                    </Button>
-                  </li>
-                ))
-              )}
-            </ul>
-          </TabsContent>
-
-          <TabsContent value="recipe" className="space-y-2">
-            <ul className="max-h-64 divide-y overflow-y-auto rounded-lg border">
-              {recipes.length === 0 ? (
-                <li className="px-3 py-4 text-center text-sm text-muted-foreground">
-                  No recipes yet — create one first.
-                </li>
-              ) : (
-                recipes.map((recipe) => (
-                  <li
-                    key={recipe.id}
-                    className="flex items-center gap-2 px-3 py-2"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">
-                        {recipe.name}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {recipe.recipe_ingredients.length} ingredients
-                      </p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={recipeBusy === recipe.id}
-                      onClick={() => void addFromRecipe(recipe)}
-                    >
-                      {recipeBusy === recipe.id ? (
-                        <Loader2 className="animate-spin" />
-                      ) : (
-                        <Plus />
-                      )}
-                      Add all
-                    </Button>
-                  </li>
-                ))
-              )}
-            </ul>
-          </TabsContent>
-
-          <TabsContent value="manual" className="space-y-3">
+          <TabsContent value="manual" className="space-y-3 pt-3">
             <form onSubmit={addManual} className="space-y-3">
               <div className="space-y-2">
-                <Label htmlFor="manual-name">Item</Label>
+                <Label htmlFor="add-item-name">Item name</Label>
                 <Input
-                  id="manual-name"
+                  id="add-item-name"
+                  aria-label="Item name"
                   value={manualName}
                   onChange={(event) => setManualName(event.target.value)}
-                  placeholder="Sourdough bread"
+                  placeholder="Item name"
+                  className="h-10 w-full"
                   autoFocus
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label htmlFor="manual-qty">Quantity</Label>
-                  <Input
-                    id="manual-qty"
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={manualQuantity}
-                    onChange={(event) => setManualQuantity(event.target.value)}
-                  />
+
+              <div className="space-y-2">
+                <div className="flex w-full items-center gap-2">
+                  <div className="flex w-full items-center gap-1 sm:w-auto sm:shrink-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="Decrease quantity"
+                      onClick={() => setManualQuantity((value) => Math.max(0, value - 1))}
+                      className="h-9 flex-1 !border-primary !bg-primary/10 !text-primary hover:!bg-primary hover:!text-primary-foreground active:!bg-primary active:!text-primary-foreground sm:h-8 sm:w-11 sm:flex-none"
+                    >
+                      <Minus />
+                    </Button>
+                    <span className="min-w-10 text-center text-base font-extrabold tabular-nums">
+                      {manualQuantity}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="Increase quantity"
+                      onClick={() => setManualQuantity((value) => value + 1)}
+                      className="h-9 flex-1 !border-primary !bg-primary/10 !text-primary hover:!bg-primary hover:!text-primary-foreground active:!bg-primary active:!text-primary-foreground sm:h-8 sm:w-11 sm:flex-none"
+                    >
+                      <Plus />
+                    </Button>
+                  </div>
+                  <div className="hidden min-w-0 flex-1 items-center gap-2 sm:flex">
+                    <Label htmlFor="add-item-unit-desktop" className="shrink-0 text-muted-foreground">
+                      Unit
+                    </Label>
+                    <Input
+                      id="add-item-unit-desktop"
+                      aria-label="Unit"
+                      value={manualUnit}
+                      onChange={(event) => setManualUnit(event.target.value)}
+                      placeholder="lb"
+                      className="h-9 min-w-0 w-full px-2 text-sm"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-label="Only buy if on sale"
+                    aria-pressed={saleOnly}
+                    onClick={() => setSaleOnly((value) => !value)}
+                    className={cn(
+                      "hidden h-9 shrink-0 gap-1.5 px-3 sm:inline-flex",
+                      saleOnly &&
+                        "border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-200 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900",
+                    )}
+                  >
+                    <Tag className="h-4 w-4" />
+                    Sale only
+                  </Button>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="manual-unit">Unit</Label>
-                  <Input
-                    id="manual-unit"
-                    value={manualUnit}
-                    onChange={(event) => setManualUnit(event.target.value)}
-                    placeholder="ea…"
-                  />
+
+                <div className="flex w-full items-center gap-2 sm:hidden">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <Label htmlFor="add-item-unit-mobile" className="shrink-0 text-muted-foreground">
+                      Unit
+                    </Label>
+                    <Input
+                      id="add-item-unit-mobile"
+                      aria-label="Unit"
+                      value={manualUnit}
+                      onChange={(event) => setManualUnit(event.target.value)}
+                      placeholder="lb"
+                      className="h-9 min-w-0 w-full px-2 text-sm"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-label="Only buy if on sale"
+                    aria-pressed={saleOnly}
+                    onClick={() => setSaleOnly((value) => !value)}
+                    className={cn(
+                      "h-9 shrink-0 gap-1.5 px-3",
+                      saleOnly &&
+                        "border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-200 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900",
+                    )}
+                  >
+                    <Tag className="h-4 w-4" />
+                    Sale only
+                  </Button>
                 </div>
               </div>
+
+              {stores.length > 0 ? (
+                <div className="space-y-2">
+                  <Label>Buy at</Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {stores.map((store) => {
+                      const on = storeIds.includes(store.id);
+                      return (
+                        <button
+                          key={store.id}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => toggleStore(store.id)}
+                          className={cn(
+                            "rounded-full border px-3 py-1 text-sm font-semibold transition-colors",
+                            on
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-input bg-background text-muted-foreground hover:bg-accent",
+                          )}
+                        >
+                          {store.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {storeIds.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      Not filed to a store yet — it will show under &quot;Any store&quot;.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {storeIds.map((storeId) => {
+                const store = stores.find((entry) => entry.id === storeId);
+                const options = storeAisles(storeId);
+                if (!store || !store.use_aisles || options.length === 0) return null;
+                return (
+                  <div key={storeId} className="space-y-2">
+                    <Label>Aisle at {store.name}</Label>
+                    <Select
+                      value={aisleByStore[storeId] ?? "__none"}
+                      items={[
+                        { value: "__none", label: "No aisle" },
+                        ...options.map((aisle) => ({ value: aisle.id, label: aisle.name })),
+                      ]}
+                      onValueChange={(next) =>
+                        setAisleByStore((current) => ({
+                          ...current,
+                          [storeId]: !next || next === "__none" ? null : next,
+                        }))
+                      }
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="No aisle" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none">No aisle</SelectItem>
+                        {options.map((aisle) => (
+                          <SelectItem key={aisle.id} value={aisle.id}>
+                            {aisle.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                );
+              })}
+
               <div className="space-y-2">
                 <Label>Category</Label>
                 <Select
                   value={manualCategory}
                   items={[
                     { value: "__none", label: "None" },
-                    ...categories.map((category) => ({
-                      value: category.id,
-                      label: category.name,
-                    })),
+                    ...categories.map((category) => ({ value: category.id, label: category.name })),
                   ]}
                   onValueChange={(value) => setManualCategory(value ?? "__none")}
                 >
@@ -317,14 +443,74 @@ export function AddGrocerySheet({
                   </SelectContent>
                 </Select>
               </div>
-              <Button type="submit" className="w-full" disabled={busy}>
-                {busy ? <Loader2 className="animate-spin" /> : <Plus />}
-                Add to list
-              </Button>
+
+              <DialogFooter>
+                <Button type="submit" className="h-11 w-full sm:h-9" disabled={busy || !manualName.trim()}>
+                  {busy ? <Loader2 className="animate-spin" /> : <Plus />}
+                  Add to list
+                </Button>
+              </DialogFooter>
             </form>
           </TabsContent>
+
+          <TabsContent value="inventory" className="space-y-2 pt-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search your pantry"
+                className="pl-8"
+              />
+            </div>
+            <ul className="max-h-64 divide-y overflow-y-auto rounded-lg border">
+              {filteredInventory.length === 0 ? (
+                <li className="px-3 py-4 text-center text-sm text-muted-foreground">No pantry items match.</li>
+              ) : (
+                filteredInventory.map((group) => (
+                  <li key={group.item.id} className="flex items-center gap-2 px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{group.item.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {group.totalQuantity} left · {group.locations.join(", ")}
+                      </p>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={() => void addFromInventory(group)}>
+                      <Plus /> Add
+                    </Button>
+                  </li>
+                ))
+              )}
+            </ul>
+          </TabsContent>
+
+          <TabsContent value="recipe" className="space-y-2 pt-3">
+            <ul className="max-h-64 divide-y overflow-y-auto rounded-lg border">
+              {recipes.length === 0 ? (
+                <li className="px-3 py-4 text-center text-sm text-muted-foreground">No recipes yet — create one first.</li>
+              ) : (
+                recipes.map((recipe) => (
+                  <li key={recipe.id} className="flex items-center gap-2 px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{recipe.name}</p>
+                      <p className="text-xs text-muted-foreground">{recipe.recipe_ingredients.length} ingredients</p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={recipeBusy === recipe.id}
+                      onClick={() => void addFromRecipe(recipe)}
+                    >
+                      {recipeBusy === recipe.id ? <Loader2 className="animate-spin" /> : <Plus />}
+                      Add all
+                    </Button>
+                  </li>
+                ))
+              )}
+            </ul>
+          </TabsContent>
         </Tabs>
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }

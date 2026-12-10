@@ -44,7 +44,7 @@ export type AddGroceryInput = z.input<typeof addSchema>;
 
 export async function addGroceryItem(
   rawInput: AddGroceryInput,
-): Promise<ActionResult<{ id: string; created: boolean; name: string }>> {
+): Promise<ActionResult<{ id: string; created: boolean; name: string; itemId: string | null }>> {
   try {
     const parsed = addSchema.safeParse(rawInput);
     if (!parsed.success) {
@@ -109,7 +109,7 @@ export async function addGroceryItem(
       revalidatePath("/household");
       return {
         ok: true,
-        data: { id: existing.id, created: false, name: existing.name },
+        data: { id: existing.id, created: false, name: existing.name, itemId },
       };
     }
 
@@ -142,7 +142,7 @@ export async function addGroceryItem(
     revalidatePath("/household");
     return {
       ok: true,
-      data: { id: (data as { id: string }).id, created: true, name },
+      data: { id: (data as { id: string }).id, created: true, name, itemId },
     };
   } catch (error) {
     return {

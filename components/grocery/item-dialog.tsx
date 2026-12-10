@@ -203,85 +203,106 @@ export function ItemDialog({
           <DialogTitle>Edit item</DialogTitle>
         </DialogHeader>
 
-        <div className="flex items-center gap-2">
-          <Input
-            aria-label="Item name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            className="h-9 min-w-0 flex-1"
-          />
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label="Decrease quantity"
-              onClick={() => setQuantity((value) => Math.max(0, value - 1))}
-            >
-              <Minus />
-            </Button>
-            <span className="w-5 text-center text-sm font-extrabold tabular-nums">
-              {quantity}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label="Increase quantity"
-              onClick={() => setQuantity((value) => value + 1)}
-            >
-              <Plus />
-            </Button>
+        <div className="space-y-3">
+          <div className="space-y-2">
+            <Label htmlFor="edit-item-name">Item name</Label>
+            <Input
+              id="edit-item-name"
+              aria-label="Item name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              className="h-10 w-full"
+            />
           </div>
-          <Input
-            aria-label="Unit"
-            value={unit}
-            onChange={(event) => setUnit(event.target.value)}
-            placeholder="ea…"
-            className="h-9 w-14 shrink-0 px-2 text-sm"
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label="Only buy if on sale"
-            aria-pressed={saleOnly}
-            onClick={() => setSaleOnly((value) => !value)}
-            className={cn(
-              "shrink-0",
-              saleOnly &&
-                "border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-200 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900",
-            )}
-          >
-            <Tag />
-          </Button>
-        </div>
 
-        <div className="space-y-2">
-          <Label>Category</Label>
-          <Select
-            value={categoryId}
-            items={[
-              { value: "__none", label: "None" },
-              ...categories.map((category) => ({
-                value: category.id,
-                label: category.name,
-              })),
-            ]}
-            onValueChange={(value) => setCategoryId(value ?? "__none")}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="None" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none">None</SelectItem>
-              {categories.map((category) => (
-                <SelectItem key={category.id} value={category.id}>
-                  {category.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="space-y-2">
+            <div className="flex w-full items-center gap-2">
+              <div className="flex w-full items-center gap-1 sm:w-auto sm:shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="Decrease quantity"
+                  onClick={() => setQuantity((value) => Math.max(0, value - 1))}
+                  className="h-9 flex-1 !border-primary !bg-primary/10 !text-primary hover:!bg-primary hover:!text-primary-foreground active:!bg-primary active:!text-primary-foreground sm:h-8 sm:w-11 sm:flex-none"
+                >
+                  <Minus />
+                </Button>
+                <span className="min-w-10 text-center text-base font-extrabold tabular-nums">
+                  {quantity}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="Increase quantity"
+                  onClick={() => setQuantity((value) => value + 1)}
+                  className="h-9 flex-1 !border-primary !bg-primary/10 !text-primary hover:!bg-primary hover:!text-primary-foreground active:!bg-primary active:!text-primary-foreground sm:h-8 sm:w-11 sm:flex-none"
+                >
+                  <Plus />
+                </Button>
+              </div>
+              <div className="hidden min-w-0 flex-1 items-center gap-2 sm:flex">
+                <Label htmlFor="edit-item-unit-desktop" className="shrink-0 text-muted-foreground">
+                  Unit
+                </Label>
+                <Input
+                  id="edit-item-unit-desktop"
+                  aria-label="Unit"
+                  value={unit}
+                  onChange={(event) => setUnit(event.target.value)}
+                  placeholder="lb"
+                  className="h-9 min-w-0 w-full px-2 text-sm"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label="Only buy if on sale"
+                aria-pressed={saleOnly}
+                onClick={() => setSaleOnly((value) => !value)}
+                className={cn(
+                  "hidden h-9 shrink-0 gap-1.5 px-3 sm:inline-flex",
+                  saleOnly &&
+                    "border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-200 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900",
+                )}
+              >
+                <Tag className="h-4 w-4" />
+                Sale only
+              </Button>
+            </div>
+
+            <div className="flex w-full items-center gap-2 sm:hidden">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <Label htmlFor="edit-item-unit-mobile" className="shrink-0 text-muted-foreground">
+                  Unit
+                </Label>
+                <Input
+                  id="edit-item-unit-mobile"
+                  aria-label="Unit"
+                  value={unit}
+                  onChange={(event) => setUnit(event.target.value)}
+                  placeholder="lb"
+                  className="h-9 min-w-0 w-full px-2 text-sm"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label="Only buy if on sale"
+                aria-pressed={saleOnly}
+                onClick={() => setSaleOnly((value) => !value)}
+                className={cn(
+                  "h-9 shrink-0 gap-1.5 px-3",
+                  saleOnly &&
+                    "border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-200 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900",
+                )}
+              >
+                <Tag className="h-4 w-4" />
+                Sale only
+              </Button>
+            </div>
+          </div>
         </div>
 
         {stores.length > 0 ? (
@@ -352,6 +373,33 @@ export function ItemDialog({
             </div>
           );
         })}
+
+        <div className="space-y-2">
+          <Label>Category</Label>
+          <Select
+            value={categoryId}
+            items={[
+              { value: "__none", label: "None" },
+              ...categories.map((category) => ({
+                value: category.id,
+                label: category.name,
+              })),
+            ]}
+            onValueChange={(value) => setCategoryId(value ?? "__none")}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="None" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none">None</SelectItem>
+              {categories.map((category) => (
+                <SelectItem key={category.id} value={category.id}>
+                  {category.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
         <DialogFooter className="flex-row gap-2 sm:gap-0">
           <Button

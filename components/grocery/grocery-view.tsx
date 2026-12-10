@@ -160,9 +160,12 @@ export function GroceryView({
   const [overrides, setOverrides] = useState<Record<string, Partial<GroceryListItem>>>({});
   const [editing, setEditing] = useState<GroceryListItem | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [addInitialName, setAddInitialName] = useState<string | null>(null);
+  const [addInitialTab, setAddInitialTab] = useState<"manual" | "inventory" | "recipe">("manual");
   const [query, setQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [addingId, setAddingId] = useState<string | null>(null);
+  const [addingFreeText, setAddingFreeText] = useState<"quick" | "details" | null>(null);
   const [adoptBusy, setAdoptBusy] = useState(false);
   const fullscreen = useFullscreen();
   const toggleFullscreen = useToggleFullscreen();
@@ -399,6 +402,87 @@ export function GroceryView({
     }
     setQuery("");
     toast.success(`${result.data.name} added to the list`);
+    router.refresh();
+  }
+
+  function toEditableItem(result: {
+    id: string;
+    name: string;
+    itemId: string | null;
+  }): GroceryListItem {
+    return {
+      id: result.id,
+      household_id: "",
+      item_id: result.itemId,
+      household_item_id: null,
+      name: result.name,
+      specific_name: result.name,
+      quantity: 1,
+      unit: null,
+      category_id: null,
+      checked: false,
+      sale_only: false,
+      source: "manual",
+      created_by: null,
+      item: result.itemId
+        ? {
+            id: result.itemId,
+            name: result.name,
+            category_id: null,
+            unit: null,
+            barcode: null,
+            default_location: "pantry",
+          }
+        : null,
+    };
+  }
+
+  async function quickAddFreeText() {
+    const name = query.trim();
+    if (!name) return;
+    setAddingFreeText("quick");
+    const result = await addGroceryItem({
+      name,
+      quantity: 1,
+      source: "manual",
+    });
+    setAddingFreeText(null);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    setQuery("");
+    setSearchFocused(false);
+    toast.success(
+      result.data.created
+        ? `${result.data.name} added to the list`
+        : `${result.data.name} is already on the list`,
+    );
+    router.refresh();
+  }
+
+  async function quickAddFreeTextAndEdit() {
+    const name = query.trim();
+    if (!name) return;
+    setAddingFreeText("details");
+    const result = await addGroceryItem({
+      name,
+      quantity: 1,
+      source: "manual",
+    });
+    setAddingFreeText(null);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    setQuery("");
+    setSearchFocused(false);
+    toast.success(
+      result.data.created
+        ? `${result.data.name} added — choose store and aisle`
+        : `${result.data.name} is already on the list`,
+    );
+    setEditing(toEditableItem(result.data));
     router.refresh();
   }
 
@@ -754,44 +838,88 @@ What I'd buy or wait on
     );
   }
 
-  const searchDropdown = searchFocused && query.trim() ? (
-    <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-auto rounded-xl border bg-background shadow-md">
+  const trimmedQuery = query.trim();
+  const exactMatch = trimmedQuery
+    ? searchResults.some(
+        (entry) => entry.name.toLowerCase() === trimmedQuery.toLowerCase(),
+      )
+    : false;
+  const showFreeTextAdd = trimmedQuery.length > 0 && !exactMatch;
+
+
+  function openDetailsForTypedName() {
+    void quickAddFreeTextAndEdit();
+  }
+
+  const searchDropdown = searchFocused && trimmedQuery ? (
+    <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-auto rounded-xl border bg-background shadow-md">
       {searchResults.length === 0 ? (
-        <p className="px-3 py-2.5 text-sm text-muted-foreground">
-          No catalog match — use Add for recipes or a new item.
-        </p>
-      ) : (
-        searchResults.map((entry) => (
+        <div className="px-3 py-2 text-sm text-muted-foreground">
+          No matching item found.
+        </div>
+      ) : null}
+      {searchResults.map((entry) => (
+        <button
+          type="button"
+          key={entry.id}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => void quickAdd(entry)}
+          disabled={addingId === entry.id}
+          className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent disabled:opacity-60"
+        >
+          {addingId === entry.id ? (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+          ) : null}
+          <span className="min-w-0 flex-1 truncate">
+            {entry.name}
+            {entry.unit ? (
+              <span className="text-muted-foreground"> · {entry.unit}</span>
+            ) : null}
+          </span>
+          {stockByItem.get(rootOf(entry.id)) ? (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              ×{stockByItem.get(rootOf(entry.id))} in pantry
+            </span>
+          ) : null}
+          {onListSet.has(rootOf(entry.id)) ? (
+            <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+              on list
+            </span>
+          ) : null}
+        </button>
+      ))}
+      {showFreeTextAdd ? (
+        <div className={cn("border-t p-1.5", searchResults.length === 0 && "border-t-0 pt-0")}>
           <button
             type="button"
-            key={entry.id}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => void quickAdd(entry)}
-            disabled={addingId === entry.id}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent disabled:opacity-60"
+            onClick={() => void quickAddFreeText()}
+            disabled={addingFreeText === "quick"}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-primary hover:bg-accent disabled:opacity-60"
           >
-            {addingId === entry.id ? (
+            {addingFreeText === "quick" ? (
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-            ) : null}
-            <span className="min-w-0 flex-1 truncate">
-              {entry.name}
-              {entry.unit ? (
-                <span className="text-muted-foreground"> · {entry.unit}</span>
-              ) : null}
-            </span>
-            {stockByItem.get(rootOf(entry.id)) ? (
-              <span className="shrink-0 text-xs text-muted-foreground">
-                ×{stockByItem.get(rootOf(entry.id))} in pantry
-              </span>
-            ) : null}
-            {onListSet.has(rootOf(entry.id)) ? (
-              <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
-                on list
-              </span>
-            ) : null}
+            ) : (
+              <Plus className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span className="min-w-0 truncate">Add “{trimmedQuery}”</span>
           </button>
-        ))
-      )}
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openDetailsForTypedName}
+            disabled={addingFreeText === "details"}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-60"
+          >
+            {addingFreeText === "details" ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            ) : (
+              <Store className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span className="min-w-0 truncate">Add “{trimmedQuery}” & choose store/aisle…</span>
+          </button>
+        </div>
+      ) : null}
     </div>
   ) : null;
 
@@ -813,7 +941,11 @@ What I'd buy or wait on
           if (event.key === "Enter") {
             event.preventDefault();
             const first = searchResults[0];
-            if (first) void quickAdd(first);
+            if (first) {
+              void quickAdd(first);
+            } else if (showFreeTextAdd) {
+              void quickAddFreeText();
+            }
           } else if (event.key === "Escape") {
             setQuery("");
             setSearchFocused(false);
@@ -1194,11 +1326,24 @@ What I'd buy or wait on
 
       <AddGrocerySheet
         open={addOpen}
-        onOpenChange={setAddOpen}
+        onOpenChange={(open) => {
+          setAddOpen(open);
+          if (!open) {
+            setAddInitialName(null);
+            setAddInitialTab("manual");
+          }
+        }}
         inventory={inventory}
         recipes={recipes}
         categories={pickerCategories}
-        onAdded={() => router.refresh()}
+        stores={stores}
+        aisles={aisles}
+        initialName={addInitialName}
+        initialTab={addInitialTab}
+        onAdded={() => {
+          setQuery("");
+          router.refresh();
+        }}
       />
 
       {editing ? (
