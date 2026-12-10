@@ -6,7 +6,7 @@ import type { MealPlanDayRow } from "@/lib/types";
 
 export const metadata = { title: "Stats" };
 
-function StatsSkeleton() {
+export function StatsSkeleton() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">

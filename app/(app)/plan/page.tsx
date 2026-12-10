@@ -22,7 +22,7 @@ import type { CustomMealRow, MealPlanDayRow, RecipeRow } from "@/lib/types";
 
 export const metadata = { title: "Meal plan" };
 
-function PlanSkeleton() {
+export function PlanSkeleton() {
   return (
     <div className="space-y-3">
       <Skeleton className="h-6 w-64" />

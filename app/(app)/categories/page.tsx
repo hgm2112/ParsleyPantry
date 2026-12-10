@@ -14,7 +14,7 @@ import type {
 
 export const metadata = { title: "Categories" };
 
-function CategoriesSkeleton() {
+export function CategoriesSkeleton() {
   return (
     <div className="space-y-3">
       <Skeleton className="h-6 w-40" />

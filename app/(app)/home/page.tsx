@@ -20,7 +20,7 @@ import type {
 
 export const metadata = { title: "Home" };
 
-function HomeSkeleton() {
+export function HomeSkeleton() {
   return (
     <div className="space-y-4">
       <Skeleton className="rounded-2xl h-60 lg:h-[26rem]" />

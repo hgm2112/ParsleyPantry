@@ -17,7 +17,7 @@ export type MembershipRow = {
   households: { id: string; name: string } | null;
 };
 
-function SettingsSkeleton() {
+export function SettingsSkeleton() {
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <Skeleton className="h-8 w-full rounded-xl" />

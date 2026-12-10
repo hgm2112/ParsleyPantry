@@ -25,7 +25,7 @@ type RecipeWithIngredients = RecipeRow & {
   }[];
 };
 
-function GrocerySkeleton() {
+export function GrocerySkeleton() {
   return (
     <div className="space-y-3">
       <Skeleton className="h-6 w-40" />

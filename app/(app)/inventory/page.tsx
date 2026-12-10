@@ -9,7 +9,7 @@ import type { InventoryEntry, StockHoldRow, SubcategoryRow } from "@/lib/types";
 
 export const metadata = { title: "Pantry" };
 
-function InventorySkeleton() {
+export function InventorySkeleton() {
   return (
     <div className="space-y-3">
       <div className="space-y-2">

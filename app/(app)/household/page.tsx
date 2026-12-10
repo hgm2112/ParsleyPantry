@@ -6,7 +6,7 @@ import type { HouseholdItemRow } from "@/lib/types";
 
 export const metadata = { title: "Household" };
 
-function HouseholdSkeleton() {
+export function HouseholdSkeleton() {
   return (
     <div className="space-y-3">
       <div className="space-y-2">

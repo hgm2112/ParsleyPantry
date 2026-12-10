@@ -21,7 +21,7 @@ export const metadata = { title: "Search" };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-function SearchSkeleton() {
+export function SearchSkeleton() {
   return (
     <div className="space-y-3">
       <Skeleton className="h-9 w-full max-w-lg md:hidden" />

@@ -13,7 +13,7 @@ export const metadata = { title: "Recipes" };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-function RecipesSkeleton() {
+export function RecipesSkeleton() {
   return (
     <div className="overflow-hidden rounded-xl border">
       <div className="h-6 bg-muted/50" />
