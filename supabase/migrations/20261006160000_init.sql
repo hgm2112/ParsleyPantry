@@ -310,16 +310,23 @@ begin
   values
     (v_household, 'Produce', 1),
     (v_household, 'Bakery', 2),
-    (v_household, 'Meat & Seafood', 3),
-    (v_household, 'Dairy & Eggs', 4),
-    (v_household, 'Frozen', 5),
-    (v_household, 'Pantry', 6),
-    (v_household, 'Canned', 7),
-    (v_household, 'Snacks', 8),
-    (v_household, 'Drinks', 9),
-    (v_household, 'Condiments & Sauces', 10),
-    (v_household, 'Household', 11),
-    (v_household, 'Other', 12);
+    (v_household, 'Deli & Prepared', 3),
+    (v_household, 'Meat & Seafood', 4),
+    (v_household, 'Dairy & Eggs', 5),
+    (v_household, 'Frozen', 6),
+    (v_household, 'Pantry', 7),
+    (v_household, 'Canned', 8),
+    (v_household, 'Breakfast & Cereal', 9),
+    (v_household, 'Baking & Spices', 10),
+    (v_household, 'Snacks & Candy', 11),
+    (v_household, 'Beverages', 12),
+    (v_household, 'Condiments & Sauces', 13),
+    (v_household, 'Health & Personal Care', 14),
+    (v_household, 'Paper & Disposables', 15),
+    (v_household, 'Cleaning', 16),
+    (v_household, 'Pet', 17),
+    (v_household, 'Household', 18),
+    (v_household, 'Other', 19);
 
   return new;
 end;
