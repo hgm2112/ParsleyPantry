@@ -4,6 +4,24 @@ Rolling journal of dev sessions — newest at top. Append an entry when wrapping
 up and commit it with the session's work; git history is the source of truth
 for "what changed", this is for "what's true now / what's next".
 
+## 2026-12-10 — Stats redesign, plan-change tracking, Phase 2 achievements
+
+**Shipped and pushed**
+- **Stats page redesign** (`cb34e4b`): redesigned `components/stats/stats-view.tsx` + `lib/stats.ts` around current goals/summary (cooking habits, meal planning, pantry snapshot) in app theme. Added **Plan changes** tracking (future only) via `plan_change_events` + `supabase/migrations/20261209130000_plan_change_events.sql` (user ran migration); plan edits/swaps/clears are counted, mark made/unmade are not. Added **Eating out** box to Meal planning.
+- **Phase 2 achievements + pantry tracking** (`8ecb8ed`): added rescue/clean-pantry-week tracking (future only) via `supabase/migrations/20261209133000_pantry_achievement_events.sql` (user ran migration). Rescue logged when consuming/marking-made deducts inventory expiring within 0–3 days. Stats page upserts a weekly pantry check (`pantry_week_checks`) for the current week (`expired_count` now). Achievements section shows rank + next-goal progress (meals/streak/variety/planning reliability/perfect weeks/rescues) and clean-pantry-week status.
+- **Achievements redesign** (`888d34a`): replaced 3-tier/goal-bar UI with 5-rank journey (Sprout → Prep Cook → Home Chef → Sous Chef → Master Chef) + 6 milestone-ladder “Your paths” tracks + pantry stewardship banner + tracking footnote. Master Chef badge = star + Lucide `ChefHat`; Prep Cook badge uses knife/fork shapes from `public/knifefork2.svg` (plate excluded). Progress bars use visible unfilled track.
+
+**Verified**: `npx tsc --noEmit` passed after edits; pre-push TypeScript hook passed on pushes.
+
+**Durable notes**
+- Plan-change/rescue/clean-pantry-week tracking are future-only (no backfill). Rescue rule: use/consume an inventory row with `expiration_date` within 0–3 days (`daysUntil >= 0 && <= 3`) before expiry.
+- Clean Pantry Week is recorded when a week is checked and has 0 expired items (Stats upsert for current week).
+- `app/(app)/inventory/actions.ts` has unrelated local uncommitted expiration-month-only/batch work; Phase 2 commit included only the rescue-tracking hunks for that file.
+
+**Open / next**
+- Unrelated local changes still uncommitted: inventory/expiry/freezer/type files + `supabase/migrations/20261125120000_inventory_expiration_month_only.sql`, and mockup PNG/HTML files (`batches-mockup.png`, `pantry-stats-redesign.html`, `pantry-achievements-redesign.html`).
+- Carry-overs from prior sessions: wire/remove `components/home/batch-actions-sheet.tsx`; Quick Bites cook/undo end-to-end; `/recipes` counts/redirects on fresh deploy; optional brand/barcode + duplicates warning.
+
 ## 2026-12-01 — Meal plan: one-time meal name + preserve planned meals when recipe is deleted
 
 - **Day dialog (`components/plan/day-dialog.tsx`)**: added “Meal name (one-time)” input. If filled on **Done**, the day is set via `setCustomMealDay` with `customMealId: null`, `classification: "no_cook"`, and the current note (overrides other same-save choices). This creates a day-only meal title (not added to reusable “Other meals”). Prefills from existing `custom_meal_name` when present.
