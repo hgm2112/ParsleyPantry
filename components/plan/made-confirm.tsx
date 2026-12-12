@@ -162,13 +162,13 @@ export function MadeConfirmContent({
             {title}
           </h3>
           <div className="flex w-[11.5rem] shrink-0 items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground sm:w-[12.75rem] sm:text-[11px]">
-            <span className="w-[2.75rem] shrink-0 text-center sm:w-[3rem]">Needs</span>
+            <span className="w-[2.75rem] shrink-0 text-center sm:w-[3rem]">Have</span>
             <span className="flex-1 text-center">Using</span>
           </div>
         </div>
         <ul className="divide-y divide-border/60 rounded-lg border border-border/60 bg-muted/20">
           {rows.map(({ item, index, amount }) => {
-            const needsText = item.quantityText || qtyText(item.needed, item.unit) || "—";
+            const haveText = item.matched ? qtyText(item.available, item.unit) : "—";
             const step = item.poolBasis === "oz" ? 0.25 : 1;
             const atMax = amount >= item.available;
             const atMin = amount <= 0;
@@ -193,9 +193,9 @@ export function MadeConfirmContent({
                 <div className="flex w-[11.5rem] shrink-0 items-center gap-2 sm:w-[12.75rem]">
                   <span
                     className="w-[2.75rem] shrink-0 truncate text-center text-[10px] tabular-nums text-muted-foreground sm:w-[3rem] sm:text-sm"
-                    title={needsText}
+                    title={haveText}
                   >
-                    {needsText}
+                    {haveText}
                   </span>
 
                   <div className="flex flex-1 items-center justify-center">

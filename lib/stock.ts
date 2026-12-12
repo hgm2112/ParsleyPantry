@@ -109,6 +109,64 @@ function weightFactorOf(unit: string | null): number | null {
   return null;
 }
 
+const SIZE_TOKENS = new Set([
+  "oz",
+  "ounce",
+  "ounces",
+  "lb",
+  "lbs",
+  "pound",
+  "pounds",
+  "g",
+  "gr",
+  "gram",
+  "grams",
+  "kg",
+  "kgs",
+  "ml",
+  "l",
+  "liter",
+  "liters",
+  "litre",
+  "litres",
+  "gal",
+  "gallon",
+  "gallons",
+  "qt",
+  "quart",
+  "quarts",
+  "pt",
+  "pint",
+  "pints",
+  "fl",
+]);
+
+/**
+ * Detects the common "count typed into the unit" mistake, e.g. "6ea" / "12 buns"
+ * / "2 cups" (quantity 1, unit "6ea"). Returns the suggested split so the UI can
+ * offer a one-click fix. Real weight/size units like "16 oz", "2 lb", "500 g"
+ * return null and are left alone.
+ */
+export function suggestQtyUnitFix(
+  unit: string | null | undefined,
+): { quantity: number; unit: string } | null {
+  const trimmed = (unit ?? "").trim();
+  const match = trimmed.match(/^(\d+(?:\.\d+)?)\s*(.+)$/);
+  if (!match) return null;
+  const quantity = Number(match[1]);
+  const rest = match[2].trim();
+  if (!Number.isFinite(quantity) || quantity <= 0 || !rest) return null;
+  if (weightFactorOf(trimmed) != null) return null;
+  const restTokens = rest
+    .toLowerCase()
+    .replace(/\.$/, "")
+    .replace(/(\d)([a-z])/g, "$1 $2")
+    .split(/[\s/]+/)
+    .filter(Boolean);
+  if (restTokens.some((t) => SIZE_TOKENS.has(t))) return null;
+  return { quantity, unit: rest };
+}
+
 /**
  * Ounces of stock in `quantity` containers of `unit`. A sized unit multiplies:
  * 3 × "6 oz" is 18 oz, not 3 oz.

@@ -53,6 +53,7 @@ import {
   foodTypeByKey,
   guessFreezerFoodType,
 } from "@/lib/freezer";
+import { suggestQtyUnitFix } from "@/lib/stock";
 import type { ItemRow, Location, SubcategoryRow } from "@/lib/types";
 
 type Props = {
@@ -134,6 +135,7 @@ export function AddForm({
     Number.isFinite(parsedPackSize) &&
     parsedPackSize >= 2 &&
     packSize.trim() !== "";
+  const unitFix = suggestQtyUnitFix(unit);
 
   const initialItemId = initialItem?.id ?? null;
 
@@ -694,13 +696,40 @@ export function AddForm({
             <Label htmlFor="unit">Unit</Label>
             <Input
               id="unit"
-              placeholder="ea, lb, oz…"
+              placeholder="ea, lb, oz, bunch…"
               value={unit}
               onChange={(event) => {
                   setUnit(event.target.value);
                   unitDirtyRef.current = true;
                 }}
             />
+            <p className="text-xs text-muted-foreground">
+              What kind (ea, lb, oz, bunch…). Put the number in Quantity, not here.
+            </p>
+            {unitFix ? (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-800 dark:text-amber-200">
+                <span>
+                  Looks like <span className="font-semibold">{unitFix.quantity} {unitFix.unit}</span> — move {unitFix.quantity} to Quantity?
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 shrink-0 px-2 text-xs"
+                  onClick={() => {
+                    setEntries((current) => {
+                      if (current.length === 0) return current;
+                      const [first, ...rest] = current;
+                      return [{ ...first, quantity: String(unitFix.quantity) }, ...rest];
+                    });
+                    setUnit(unitFix.unit);
+                    unitDirtyRef.current = true;
+                  }}
+                >
+                  Fix
+                </Button>
+              </div>
+            ) : null}
           </div>
 
           <div className="space-y-2">
