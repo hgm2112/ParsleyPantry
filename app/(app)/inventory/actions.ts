@@ -52,6 +52,18 @@ async function logPantryRescues(
   if (error) console.error("pantry rescue log failed", error.message);
 }
 
+function normalizeExpiration(date: string | null, monthOnly: boolean) {
+  if (!date) return { date: null as string | null, monthOnly: false };
+  if (!monthOnly) return { date, monthOnly: false };
+  const [y, m] = date.split("-").map(Number);
+  if (!y || !m) return { date, monthOnly: false };
+  const lastDay = new Date(y, m, 0).getDate();
+  return {
+    date: `${y}-${String(m).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`,
+    monthOnly: true,
+  };
+}
+
 const locationSchema = z.enum(["pantry", "fridge", "freezer"]);
 
 const addInputSchema = z.object({
@@ -75,6 +87,8 @@ const addInputSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .nullish()
     .transform((value) => (value ? value : null)),
+  /** True when expirationDate was entered as month+year only (end-of-month). */
+  expirationMonthOnly: z.boolean().optional().default(false),
   /**
    * One entry per dated quantity. When present, each entry becomes (or merges
    * into) its own batch under the same location/storage history; `quantity` and
@@ -89,6 +103,7 @@ const addInputSchema = z.object({
           .regex(/^\d{4}-\d{2}-\d{2}$/)
           .nullish()
           .transform((value) => (value ? value : null)),
+        expirationMonthOnly: z.boolean().optional().default(false),
       }),
     )
     .max(50)
@@ -312,10 +327,27 @@ export async function addToInventory(
 
     // One entry per batch: explicit `batches` win, otherwise fall back to the
     // single quantity/expirationDate pair used by older callers.
-    const batchList =
+    const batchList = (
       input.batches && input.batches.length > 0
         ? input.batches
-        : [{ quantity: input.quantity ?? 0, expirationDate: input.expirationDate }];
+        : [
+            {
+              quantity: input.quantity ?? 0,
+              expirationDate: input.expirationDate,
+              expirationMonthOnly: input.expirationMonthOnly ?? false,
+            },
+          ]
+    ).map((batch) => {
+      const normalized = normalizeExpiration(
+        batch.expirationDate ?? null,
+        batch.expirationMonthOnly ?? false,
+      );
+      return {
+        quantity: batch.quantity,
+        expirationDate: normalized.date,
+        expirationMonthOnly: normalized.monthOnly,
+      };
+    });
 
     const canonicalRoot = input.canonicalName
       ? await resolveCanonicalRoot(supabase, householdId, input.canonicalName, {
@@ -452,10 +484,15 @@ export async function addToInventory(
     // (including the purchased-frozen flag) = the same batch. Anything else
     // starts a new batch — an add never overwrites another batch's frozen
     // status, dates, or quantity.
-    const findExisting = (rows: InventoryRow[], expirationDate: string | null) =>
+    const findExisting = (
+      rows: InventoryRow[],
+      expirationDate: string | null,
+      expirationMonthOnly: boolean,
+    ) =>
       rows.find(
         (row) =>
           row.expiration_date === expirationDate &&
+          row.expiration_month_only === expirationMonthOnly &&
           row.frozen_at === freeze.frozen_at &&
           row.freezer_duration_months === freeze.freezer_duration_months &&
           row.purchased_frozen === freeze.purchased_frozen,
@@ -464,6 +501,7 @@ export async function addToInventory(
     async function addBatch(
       batchQuantity: number,
       expirationDate: string | null,
+      expirationMonthOnly: boolean,
     ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
       const { data: existingRows } = await supabase
         .from("inventory")
@@ -475,6 +513,7 @@ export async function addToInventory(
       const existing = findExisting(
         (existingRows ?? []) as InventoryRow[],
         expirationDate,
+        expirationMonthOnly,
       );
 
       if (existing) {
@@ -483,6 +522,7 @@ export async function addToInventory(
           .update({
             quantity: existing.quantity + batchQuantity,
             expiration_date: earliest(existing.expiration_date, expirationDate),
+            expiration_month_only: expirationMonthOnly,
             unit: unit ?? existing.unit,
             source: input.source ?? existing.source,
             notes: input.notes ?? existing.notes,
@@ -506,6 +546,7 @@ export async function addToInventory(
           quantity: batchQuantity,
           unit,
           expiration_date: expirationDate,
+          expiration_month_only: expirationMonthOnly,
           source: input.source ?? null,
           notes: input.notes ?? null,
           added_by: user.id,
@@ -529,12 +570,14 @@ export async function addToInventory(
         const raced = findExisting(
           (raceRows ?? []) as InventoryRow[],
           expirationDate,
+          expirationMonthOnly,
         );
         if (raced) {
           const { data: merged, error: mergeError } = await supabase
             .from("inventory")
             .update({
               quantity: raced.quantity + batchQuantity,
+              expiration_month_only: expirationMonthOnly,
               unit: unit ?? raced.unit,
               source: input.source ?? raced.source,
               notes: input.notes ?? raced.notes,
@@ -562,7 +605,7 @@ export async function addToInventory(
       const converted = toImperialStock(batch.quantity, input.unit ?? null).quantity;
       if (converted <= 0) continue;
       const pieces = packSize ? converted * packSize : converted;
-      const outcome = await addBatch(pieces, batch.expirationDate);
+      const outcome = await addBatch(pieces, batch.expirationDate, batch.expirationMonthOnly);
       if (!outcome.ok) return { ok: false, error: outcome.error };
       const row = await loadInventory(supabase, householdId, outcome.id);
       if (!row) return { ok: false, error: "Could not load updated item" };
@@ -861,6 +904,7 @@ const batchSnapshotSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .nullish()
     .transform((value) => value ?? null),
+  expiration_month_only: z.boolean().optional().default(false),
   frozen_at: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -937,6 +981,7 @@ export async function restoreBatches(
         quantity: snap.quantity,
         unit: snap.unit,
         expiration_date: snap.expiration_date,
+        expiration_month_only: snap.expiration_month_only ?? false,
         frozen_at: snap.frozen_at,
         freezer_duration_months: snap.freezer_duration_months,
         freezer_quality_date: snap.freezer_quality_date,
@@ -958,6 +1003,7 @@ export async function restoreBatches(
           const sibling = ((siblingRows ?? []) as InventoryRow[]).find(
             (row) =>
               row.expiration_date === snap.expiration_date &&
+              row.expiration_month_only === (snap.expiration_month_only ?? false) &&
               row.frozen_at === snap.frozen_at &&
               row.freezer_duration_months === snap.freezer_duration_months &&
               row.purchased_frozen === snap.purchased_frozen,
@@ -1014,6 +1060,8 @@ const patchSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .nullish()
     .transform((value) => (value === undefined ? undefined : (value ?? null))),
+  /** True when expirationDate was entered as month+year only (end-of-month). */
+  expirationMonthOnly: z.boolean().optional(),
   source: z.string().trim().max(60).nullish(),
   notes: z.string().trim().max(500).nullish(),
   /** Pieces per pack; null clears the pack (undefined = leave untouched). */
@@ -1131,6 +1179,15 @@ export async function updateInventory(
     const current = await loadInventory(supabase, householdId, input.inventoryId);
     if (!current) return { ok: false, error: "Item not found in inventory" };
 
+    const expTouched = input.expirationDate !== undefined;
+    const normalizedExp = expTouched
+      ? normalizeExpiration(input.expirationDate ?? null, input.expirationMonthOnly ?? false)
+      : null;
+    const resultExpiration = expTouched ? normalizedExp!.date : current.expiration_date;
+    const resultExpirationMonthOnly = expTouched
+      ? normalizedExp!.monthOnly
+      : current.expiration_month_only;
+
     let quantity = input.quantity;
     let unit = input.unit;
     let lowThreshold = input.lowThreshold;
@@ -1148,10 +1205,6 @@ export async function updateInventory(
     // (same date + storage history) — only then do quantities merge.
     if (input.location && input.location !== current.location) {
       const freezeColumns = resultingFreezeColumns(current, input, input.location);
-      const resultExpiration =
-        input.expirationDate === undefined
-          ? current.expiration_date
-          : input.expirationDate;
 
       const { data: targetRows } = await supabase
         .from("inventory")
@@ -1164,6 +1217,7 @@ export async function updateInventory(
         rows.find(
           (row) =>
             row.expiration_date === resultExpiration &&
+            row.expiration_month_only === resultExpirationMonthOnly &&
             row.frozen_at === freezeColumns.frozen_at &&
             row.freezer_duration_months === freezeColumns.freezer_duration_months &&
             row.purchased_frozen === freezeColumns.purchased_frozen,
@@ -1179,6 +1233,7 @@ export async function updateInventory(
           .update({
             quantity: nextQuantity,
             expiration_date: earliest(target.expiration_date, resultExpiration),
+            expiration_month_only: resultExpirationMonthOnly,
             unit: unit ?? target.unit,
             source: input.source ?? target.source,
             notes: input.notes ?? target.notes,
@@ -1202,8 +1257,8 @@ export async function updateInventory(
           location: input.location,
           quantity: quantity ?? current.quantity,
           unit: unit ?? undefined,
-          expiration_date:
-            input.expirationDate === undefined ? undefined : input.expirationDate,
+          expiration_date: expTouched ? resultExpiration : undefined,
+          expiration_month_only: expTouched ? resultExpirationMonthOnly : undefined,
           source: input.source ?? undefined,
           notes: input.notes ?? undefined,
           is_low: input.isLow ?? undefined,
@@ -1228,7 +1283,10 @@ export async function updateInventory(
       const patch: Record<string, unknown> = {};
       if (quantity !== undefined) patch.quantity = quantity;
       if (unit !== undefined) patch.unit = unit;
-      if (input.expirationDate !== undefined) patch.expiration_date = input.expirationDate;
+      if (expTouched) {
+        patch.expiration_date = resultExpiration;
+        patch.expiration_month_only = resultExpirationMonthOnly;
+      }
       if (input.source !== undefined) patch.source = input.source;
       if (input.notes !== undefined) patch.notes = input.notes;
       if (input.isLow !== undefined) patch.is_low = input.isLow;
@@ -1256,10 +1314,6 @@ export async function updateInventory(
               freezer_quality_date: current.freezer_quality_date,
               purchased_frozen: current.purchased_frozen,
             };
-            const resultExpiration =
-              input.expirationDate === undefined
-                ? current.expiration_date
-                : input.expirationDate;
             const { data: siblingRows } = await supabase
               .from("inventory")
               .select("*")
@@ -1270,6 +1324,7 @@ export async function updateInventory(
               (row) =>
                 row.id !== current.id &&
                 row.expiration_date === resultExpiration &&
+                row.expiration_month_only === resultExpirationMonthOnly &&
                 row.frozen_at === cols.frozen_at &&
                 row.freezer_duration_months === cols.freezer_duration_months &&
                 row.purchased_frozen === cols.purchased_frozen,

@@ -20,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { addDays, startOfToday, toDateString } from "@/lib/expiry";
+import { addDays, monthEndIso, startOfToday, toDateString } from "@/lib/expiry";
 import {
   FREEZER_FOOD_TYPES,
   FREEZER_GROUPS,
@@ -336,17 +336,20 @@ function isoFromParts(parts: DateParts): string | null {
 
 /**
  * Month / Day / Year dropdowns that emit an ISO date (or null while incomplete).
- * Days clamp to the selected month and the year list spans current−1…current+10.
- * Key callers by the value so an external change (chips) resets the dropdowns.
+ * In month-only mode, day is omitted and the emitted date is that month's last
+ * day. Days clamp to the selected month and the year list spans
+ * current−1…current+10. Key callers by value/mode so external changes reset it.
  */
 export function DateSelect({
   value,
   onChange,
+  monthOnly = false,
   className,
   disabled,
 }: {
   value: string | null;
-  onChange: (value: string | null) => void;
+  onChange: (value: string | null, monthOnly: boolean) => void;
+  monthOnly?: boolean;
   className?: string;
   disabled?: boolean;
 }) {
@@ -358,7 +361,7 @@ export function DateSelect({
     years.push(year);
   }
 
-  function commit(next: DateParts) {
+  function emit(next: DateParts, nextMonthOnly: boolean) {
     let day = next.day;
     if (next.month != null && day != null) {
       const maxDay = daysInMonth(next.year ?? currentYear, next.month);
@@ -366,7 +369,15 @@ export function DateSelect({
     }
     const clamped: DateParts = { ...next, day };
     setParts(clamped);
-    onChange(isoFromParts(clamped));
+    if (nextMonthOnly) {
+      if (clamped.year != null && clamped.month != null) {
+        onChange(monthEndIso(clamped.year, clamped.month), true);
+      } else {
+        onChange(null, true);
+      }
+      return;
+    }
+    onChange(isoFromParts(clamped), false);
   }
 
   const monthItems = MONTH_LABELS.map((label, index) => ({
@@ -381,60 +392,87 @@ export function DateSelect({
   const yearItems = years.map((year) => ({ value: String(year), label: String(year) }));
 
   return (
-    <div className={cn("grid grid-cols-[1.6fr_0.8fr_1fr] gap-1.5", className)}>
-      <Select
-        value={parts.month != null ? String(parts.month) : null}
-        items={monthItems}
-        onValueChange={(next) => commit({ ...parts, month: next ? Number(next) : null })}
-        disabled={disabled}
+    <div className={cn("space-y-1.5", className)}>
+      <div
+        className={cn(
+          "grid gap-1.5",
+          monthOnly ? "grid-cols-[1.6fr_1fr]" : "grid-cols-[1.6fr_0.8fr_1fr]",
+        )}
       >
-        <SelectTrigger className="w-full">
-          <SelectValue placeholder="Month" />
-        </SelectTrigger>
-        <SelectContent>
-          {monthItems.map((entry) => (
-            <SelectItem key={entry.value} value={entry.value}>
-              {entry.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        <Select
+          value={parts.month != null ? String(parts.month) : null}
+          items={monthItems}
+          onValueChange={(next) =>
+            emit({ ...parts, month: next ? Number(next) : null }, monthOnly)
+          }
+          disabled={disabled}
+        >
+          <SelectTrigger className="w-full">
+            <SelectValue placeholder="Month" />
+          </SelectTrigger>
+          <SelectContent>
+            {monthItems.map((entry) => (
+              <SelectItem key={entry.value} value={entry.value}>
+                {entry.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
-      <Select
-        value={parts.day != null ? String(parts.day) : null}
-        items={dayItems}
-        onValueChange={(next) => commit({ ...parts, day: next ? Number(next) : null })}
-        disabled={disabled}
-      >
-        <SelectTrigger className="w-full">
-          <SelectValue placeholder="Day" />
-        </SelectTrigger>
-        <SelectContent>
-          {dayItems.map((entry) => (
-            <SelectItem key={entry.value} value={entry.value}>
-              {entry.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        {!monthOnly ? (
+          <Select
+            value={parts.day != null ? String(parts.day) : null}
+            items={dayItems}
+            onValueChange={(next) =>
+              emit({ ...parts, day: next ? Number(next) : null }, monthOnly)
+            }
+            disabled={disabled}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Day" />
+            </SelectTrigger>
+            <SelectContent>
+              {dayItems.map((entry) => (
+                <SelectItem key={entry.value} value={entry.value}>
+                  {entry.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
 
-      <Select
-        value={parts.year != null ? String(parts.year) : null}
-        items={yearItems}
-        onValueChange={(next) => commit({ ...parts, year: next ? Number(next) : null })}
-        disabled={disabled}
-      >
-        <SelectTrigger className="w-full">
-          <SelectValue placeholder="Year" />
-        </SelectTrigger>
-        <SelectContent>
-          {yearItems.map((entry) => (
-            <SelectItem key={entry.value} value={entry.value}>
-              {entry.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        <Select
+          value={parts.year != null ? String(parts.year) : null}
+          items={yearItems}
+          onValueChange={(next) =>
+            emit({ ...parts, year: next ? Number(next) : null }, monthOnly)
+          }
+          disabled={disabled}
+        >
+          <SelectTrigger className="w-full">
+            <SelectValue placeholder="Year" />
+          </SelectTrigger>
+          <SelectContent>
+            {yearItems.map((entry) => (
+              <SelectItem key={entry.value} value={entry.value}>
+                {entry.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Checkbox
+          checked={monthOnly}
+          onCheckedChange={(checked) => {
+            const next = checked === true;
+            emit(next ? parts : { ...parts, day: null }, next);
+          }}
+          disabled={disabled}
+        />
+        Month &amp; year only
+      </label>
     </div>
   );
 }
@@ -444,6 +482,8 @@ export type ExpirationEntryValue = {
   id: string;
   quantity: string;
   date: string | null;
+  /** True when only month+year was entered; date is that month's last day. */
+  monthOnly?: boolean;
   /** Bumped by chip/clear clicks so the date dropdowns reset to the new value. */
   bump?: number;
 };
@@ -451,12 +491,13 @@ export type ExpirationEntryValue = {
 export function newExpirationEntry(
   date: string | null = null,
   quantity = "",
+  monthOnly = false,
 ): ExpirationEntryValue {
   const id =
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
       : Math.random().toString(36).slice(2);
-  return { id, quantity, date, bump: 0 };
+  return { id, quantity, date, monthOnly, bump: 0 };
 }
 
 function formatTotal(value: number): string {
@@ -480,15 +521,24 @@ export type QtyScale = {
 /** Collapses blank/zero rows and merges duplicate dates into dated batches. */
 export function entriesToBatches(
   entries: ExpirationEntryValue[],
-): { quantity: number; expirationDate: string | null }[] {
-  const merged = new Map<string, { quantity: number; expirationDate: string | null }>();
+): { quantity: number; expirationDate: string | null; expirationMonthOnly: boolean }[] {
+  const merged = new Map<
+    string,
+    { quantity: number; expirationDate: string | null; expirationMonthOnly: boolean }
+  >();
   for (const entry of entries) {
     const quantity = Number(entry.quantity);
     if (!Number.isFinite(quantity) || quantity <= 0) continue;
-    const key = entry.date ?? "__none__";
+    const monthOnly = entry.monthOnly === true;
+    const key = `${entry.date ?? "__none__"}::${monthOnly ? "m" : "d"}`;
     const existing = merged.get(key);
     if (existing) existing.quantity += quantity;
-    else merged.set(key, { quantity, expirationDate: entry.date });
+    else
+      merged.set(key, {
+        quantity,
+        expirationDate: entry.date,
+        expirationMonthOnly: monthOnly,
+      });
   }
   return [...merged.values()];
 }
@@ -527,11 +577,11 @@ export function ExpirationEntries({
   }
 
   /** Chip/clear edits bump so the dropdowns remount even when the date is unchanged. */
-  function setDate(id: string, date: string | null) {
+  function setDate(id: string, date: string | null, monthOnly = false) {
     onChange(
       entries.map((entry) =>
         entry.id === id
-          ? { ...entry, date, bump: (entry.bump ?? 0) + 1 }
+          ? { ...entry, date, monthOnly, bump: (entry.bump ?? 0) + 1 }
           : entry,
       ),
     );
@@ -584,9 +634,10 @@ export function ExpirationEntries({
               className="w-16 shrink-0 text-center"
             />
             <DateSelect
-              key={`${entry.id}:${entry.date ?? "none"}:${entry.bump ?? 0}`}
+              key={`${entry.id}:${entry.date ?? "none"}:${entry.monthOnly ? "m" : "d"}:${entry.bump ?? 0}`}
               value={entry.date}
-              onChange={(date) => update(entry.id, { date })}
+              monthOnly={entry.monthOnly === true}
+              onChange={(date, monthOnly) => update(entry.id, { date, monthOnly })}
               disabled={disabled}
               className="flex-1"
             />

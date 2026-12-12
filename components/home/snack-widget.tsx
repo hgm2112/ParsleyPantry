@@ -28,6 +28,7 @@ import {
   type ItemGroup,
 } from "@/lib/batches";
 import { formatExpiry } from "@/lib/expiry";
+import { effectiveExpiryDate } from "@/lib/freezer";
 import { displayQtyUnit } from "@/lib/stock";
 import type { InventoryEntry, SubcategoryRow } from "@/lib/types";
 
@@ -282,9 +283,15 @@ export function SnackWidget({
                   group.totalQuantity,
                   unit,
                 );
-                const expiry = formatExpiry(
-                  earliestEffective(group.batches),
-                );
+                const refBatch =
+                  group.batches.find(
+                    (batch) => effectiveExpiryDate(batch) === earliestEffective(group.batches),
+                  ) ?? group.batches[0];
+                const expiry = formatExpiry(earliestEffective(group.batches), {
+                  monthOnly:
+                    refBatch?.location !== "freezer" &&
+                    refBatch?.expiration_month_only === true,
+                });
                 return (
                   <li key={group.item.id}>
                     <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-accent/50">

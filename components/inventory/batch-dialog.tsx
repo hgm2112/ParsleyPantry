@@ -1,16 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Info, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import {
   Dialog,
   DialogContent,
@@ -38,7 +33,7 @@ import {
 import { formatExpiry, parseDate } from "@/lib/expiry";
 import { formatFreezerQuality } from "@/lib/freezer";
 import { toBatchSnapshot } from "@/lib/batches";
-import { packUnitLabel } from "@/lib/stock";
+import { packUnitLabel, suggestQtyUnitFix } from "@/lib/stock";
 import { cn } from "@/lib/utils";
 import type { InventoryEntry, InventoryWithItem, ItemRow, Location } from "@/lib/types";
 
@@ -98,6 +93,7 @@ export function BatchDialog({
     newExpirationEntry(
       editing?.expiration_date ?? null,
       editing ? String(editing.quantity) : "",
+      editing?.expiration_month_only ?? false,
     ),
   ]);
   const [location, setLocation] = useState<Location>(editing?.location ?? "pantry");
@@ -109,6 +105,7 @@ export function BatchDialog({
   const [freezeRow, setFreezeRow] = useState<InventoryEntry | null>(null);
 
   const freezerBatch = wasFrozen ? editing : null;
+  const unitFix = suggestQtyUnitFix(unit);
 
   function handOffToFreeze(row: InventoryEntry, replacedId?: string) {
     onSaved(row, replacedId);
@@ -132,6 +129,7 @@ export function BatchDialog({
         inventoryId: editing.id,
         quantity: batch.quantity,
         expirationDate: batch.expirationDate,
+        expirationMonthOnly: batch.expirationMonthOnly,
         location,
         unit: unitValue,
       });
@@ -241,31 +239,39 @@ export function BatchDialog({
             />
 
             <div className="space-y-2">
-              <div className="flex items-center gap-1.5">
-                <Label htmlFor="batch-unit">Unit</Label>
-                <Popover>
-                  <PopoverTrigger
-                    render={
-                      <button
-                        type="button"
-                        className="inline-flex text-muted-foreground hover:text-foreground"
-                        aria-label="Unit info"
-                      />
-                    }
-                  >
-                    <Info className="h-3.5 w-3.5" />
-                  </PopoverTrigger>
-                  <PopoverContent align="start" sideOffset={4} className="max-w-xs text-xs">
-                    Optional label for this batch (leave blank to use the item name).
-                  </PopoverContent>
-                </Popover>
-              </div>
+              <Label htmlFor="batch-unit">Unit</Label>
               <Input
                 id="batch-unit"
                 value={unit}
                 onChange={(event) => setUnit(event.target.value)}
-                placeholder="e.g. drumsticks, lb, oz"
+                placeholder="ea, lb, oz, bunch…"
               />
+              <p className="text-xs text-muted-foreground">
+                What kind (ea, lb, oz, bunch…). Put the number in Quantity, not here.
+              </p>
+              {unitFix ? (
+                <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-800 dark:text-amber-200">
+                  <span>
+                    Looks like <span className="font-semibold">{unitFix.quantity} {unitFix.unit}</span> — move {unitFix.quantity} to Quantity?
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 shrink-0 px-2 text-xs"
+                    onClick={() => {
+                      setEntries((current) => {
+                        if (current.length === 0) return current;
+                        const [first, ...rest] = current;
+                        return [{ ...first, quantity: String(unitFix.quantity) }, ...rest];
+                      });
+                      setUnit(unitFix.unit);
+                    }}
+                  >
+                    Fix
+                  </Button>
+                </div>
+              ) : null}
             </div>
 
             <div className="space-y-2">
@@ -310,7 +316,9 @@ export function BatchDialog({
                 <p className="text-xs text-muted-foreground">
                   Refrigerated date:{" "}
                   {freezerBatch.expiration_date
-                    ? formatExpiry(freezerBatch.expiration_date)
+                    ? formatExpiry(freezerBatch.expiration_date, {
+                        monthOnly: freezerBatch.expiration_month_only,
+                      })
                     : "none"}
                 </p>
                 <Button
@@ -374,7 +382,11 @@ export function BatchDialog({
           onOpenChange={setRemoveOpen}
           title={`Remove this ${name} batch?`}
           description={`${editing.quantity} in ${locationLabel(editing.location)}${
-            editing.expiration_date ? ` · ${formatExpiry(editing.expiration_date)}` : ""
+            editing.expiration_date
+              ? ` · ${formatExpiry(editing.expiration_date, {
+                  monthOnly: editing.expiration_month_only,
+                })}`
+              : ""
           } will be removed. The catalog item stays.`}
           confirmLabel="Remove"
           destructive

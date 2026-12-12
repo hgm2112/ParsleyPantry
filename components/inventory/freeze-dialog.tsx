@@ -263,7 +263,9 @@ export function FreezeDialog({
           <p className="text-xs text-muted-foreground">
             Original refrigerated date:{" "}
             {inventory.expiration_date
-              ? formatExpiry(inventory.expiration_date)
+              ? formatExpiry(inventory.expiration_date, {
+                  monthOnly: inventory.expiration_month_only,
+                })
               : "none"}{" "}
             — kept while frozen.
           </p>
@@ -272,7 +274,10 @@ export function FreezeDialog({
             <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
               <p className="text-sm font-semibold">
                 This item is already past its refrigerated date (
-                {formatExpiry(inventory.expiration_date)}).
+                {formatExpiry(inventory.expiration_date, {
+                  monthOnly: inventory.expiration_month_only,
+                })}
+                ).
               </p>
               <p className="text-xs">
                 Freezing does not change that. Only confirm if it was still

@@ -55,6 +55,7 @@ import {
   foodTypeByKey,
   guessFreezerFoodType,
 } from "@/lib/freezer";
+import { formatExpiry } from "@/lib/expiry";
 import { packUnitLabel } from "@/lib/stock";
 import type { ItemRow, Location } from "@/lib/types";
 
@@ -73,6 +74,7 @@ type TripEntry = {
   packStep: number;
   location: Location;
   expirationDate: string | null;
+  expirationMonthOnly: boolean;
   /** Exact freeze inputs used when this line was last saved (re-sent on +1). */
   freezeInput: FreezeInput;
   at: number;
@@ -121,6 +123,8 @@ function isTrip(value: unknown): value is TripEntry[] {
       typeof row.location === "string" &&
       (LOCATION_VALUES as readonly string[]).includes(row.location) &&
       (row.expirationDate === null || typeof row.expirationDate === "string") &&
+      (row.expirationMonthOnly === undefined ||
+        typeof row.expirationMonthOnly === "boolean") &&
       isFreezeInput(row.freezeInput) &&
       typeof row.at === "number"
     );
@@ -138,6 +142,7 @@ type SavedAdd = {
   packStep: number;
   location: Location;
   expirationDate: string | null;
+  expirationMonthOnly: boolean;
   freezeInput: FreezeInput;
 };
 
@@ -183,6 +188,7 @@ export function ShopSession({ defaultLocation }: { defaultLocation: Location }) 
     name: string;
     location: Location;
     expirationDate: string | null;
+    expirationMonthOnly: boolean;
     freezeInput: FreezeInput;
     amount: number;
     /** Pieces one +1 tap adds for this line (pack size for pack items). */
@@ -201,6 +207,7 @@ export function ShopSession({ defaultLocation }: { defaultLocation: Location }) 
                 packStep: input.packStep,
                 location: input.location,
                 expirationDate: input.expirationDate,
+                expirationMonthOnly: input.expirationMonthOnly,
                 freezeInput: input.freezeInput,
                 at: Date.now(),
               }
@@ -217,6 +224,7 @@ export function ShopSession({ defaultLocation }: { defaultLocation: Location }) 
           packStep: input.packStep,
           location: input.location,
           expirationDate: input.expirationDate,
+          expirationMonthOnly: input.expirationMonthOnly,
           freezeInput: input.freezeInput,
           at: Date.now(),
         },
@@ -290,6 +298,7 @@ export function ShopSession({ defaultLocation }: { defaultLocation: Location }) 
         location: entry.location,
         quantity: 1,
         expirationDate: entry.expirationDate,
+        expirationMonthOnly: entry.expirationMonthOnly ?? false,
         source: source === "Other" ? null : source,
         ...entry.freezeInput,
       });
@@ -415,7 +424,10 @@ export function ShopSession({ defaultLocation }: { defaultLocation: Location }) 
                         ? ` · frozen ${entry.freezeInput.frozenAt}`
                         : ""}
                     {entry.expirationDate
-                      ? ` · exp ${entry.expirationDate}`
+                      ? ` · ${formatExpiry(entry.expirationDate, {
+                          short: true,
+                          monthOnly: entry.expirationMonthOnly ?? false,
+                        })}`
                       : ""}
                   </p>
                 </div>
@@ -578,6 +590,7 @@ function ConfirmItemSheet({
         packStep,
         location,
         expirationDate: inventory.expiration_date,
+        expirationMonthOnly: inventory.expiration_month_only ?? false,
         freezeInput,
       })),
     );

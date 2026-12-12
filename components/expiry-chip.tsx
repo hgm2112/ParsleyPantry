@@ -4,11 +4,12 @@ import { use } from "react";
 import { io } from "next/cache";
 import { Calendar, Snowflake } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { daysUntil, expiryBucket, formatExpiry, parseDate } from "@/lib/expiry";
+import { daysUntil, expiryBucket, formatExpiry, formatMonthYear } from "@/lib/expiry";
 import { formatFreezerQuality, type ExpiryChipMode } from "@/lib/freezer";
 
-function formatBestBy(dateStr: string): string {
-  return `Best by ${parseDate(dateStr).toLocaleDateString(undefined, {
+function formatBestBy(dateStr: string, monthOnly?: boolean): string {
+  if (monthOnly) return `Best by ${formatMonthYear(dateStr)}`;
+  return `Best by ${new Date(`${dateStr}T00:00:00`).toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
   })}`;
@@ -17,6 +18,7 @@ function formatBestBy(dateStr: string): string {
 export function ExpiryChip({
   date,
   mode = "refrigerated",
+  monthOnly = false,
   className,
   short,
   showIcon = false,
@@ -24,6 +26,7 @@ export function ExpiryChip({
 }: {
   date: string | null;
   mode?: ExpiryChipMode;
+  monthOnly?: boolean;
   className?: string;
   short?: boolean;
   /** Show a small leading icon (calendar/snowflake as appropriate). */
@@ -105,10 +108,10 @@ export function ExpiryChip({
     );
   }
 
-  let label = formatExpiry(date, { short });
+  let label = formatExpiry(date, { short, monthOnly });
   if (bestBy && date && bucket && bucket !== "expired") {
     // Prefer "Best by <date>" for calm/readable batch chips when not expired.
-    label = formatBestBy(date);
+    label = formatBestBy(date, monthOnly);
   }
 
   return (

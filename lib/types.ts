@@ -96,6 +96,8 @@ export interface InventoryRow {
   quantity: number;
   unit: string | null;
   expiration_date: string | null;
+  /** True when the user entered only month+year; expiration_date stores that month's last day. */
+  expiration_month_only: boolean;
   /** Date stock entered the freezer; null = unknown / not recorded. */
   frozen_at: string | null;
   /** Months from frozen_at to the best-quality date; null = not tracked. */

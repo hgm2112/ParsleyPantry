@@ -50,7 +50,7 @@ import {
 } from "@/app/(app)/inventory/actions";
 import type { OffProduct } from "@/lib/off";
 import { effectiveExpiryDate, expiryChipProps } from "@/lib/freezer";
-import { parseDate } from "@/lib/expiry";
+import { formatMonthYear } from "@/lib/expiry";
 import {
   fefoSort,
   isItemLow,
@@ -455,8 +455,16 @@ export function InventoryDetail({
   const totalLabel = sharedBatchUnit ? `${totalQtyLabel} ${sharedBatchUnit}` : totalQtyLabel;
   const earliestBatch = earliest ?? pickFefoBatch(batches);
   const earliestDate = earliestBatch ? effectiveExpiryDate(earliestBatch) : null;
+  const earliestMonthOnly =
+    earliestBatch?.location !== "freezer" &&
+    earliestBatch?.expiration_month_only === true;
   const earliestLabel = earliestDate
-    ? parseDate(earliestDate).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+    ? earliestMonthOnly
+      ? formatMonthYear(earliestDate)
+      : new Date(`${earliestDate}T00:00:00`).toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+        })
     : null;
   const showBatchSummary = batches.length > 1;
 
@@ -893,8 +901,11 @@ export function InventoryDetail({
             id="unit"
             value={unit}
             onChange={(event) => setUnit(event.target.value)}
-            placeholder="oz"
+            placeholder="ea, lb, oz, bunch…"
           />
+          <p className="text-xs text-muted-foreground">
+            What kind (ea, lb, oz, bunch…). Put the number in Quantity, not here.
+          </p>
         </div>
 
         <div className="space-y-2">

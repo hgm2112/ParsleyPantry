@@ -138,6 +138,7 @@ export type BatchSnapshot = {
   quantity: number;
   unit: string | null;
   expiration_date: string | null;
+  expiration_month_only: boolean;
   frozen_at: string | null;
   freezer_duration_months: number | null;
   freezer_quality_date: string | null;
@@ -155,6 +156,7 @@ export function toBatchSnapshot(row: InventoryRow): BatchSnapshot {
     quantity: row.quantity,
     unit: row.unit,
     expiration_date: row.expiration_date,
+    expiration_month_only: row.expiration_month_only,
     frozen_at: row.frozen_at,
     freezer_duration_months: row.freezer_duration_months,
     freezer_quality_date: row.freezer_quality_date,

@@ -137,10 +137,27 @@ export function daysUntil(dateStr: string | null): number | null {
   );
 }
 
-export function formatExpiry(dateStr: string | null, options?: { short?: boolean }): string {
+export function monthEndIso(year: number, month: number): string {
+  return toDateString(new Date(year, month, 0));
+}
+
+export function formatMonthYear(dateStr: string): string {
+  const date = parseDate(dateStr);
+  return date.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+}
+
+export function formatExpiry(
+  dateStr: string | null,
+  options?: { short?: boolean; monthOnly?: boolean },
+): string {
   if (!dateStr) return "No expiry";
   const days = daysUntil(dateStr);
   if (days === null) return "No expiry";
+  if (options?.monthOnly) {
+    const monthYear = formatMonthYear(dateStr);
+    if (days < 0) return options.short ? `Exp ${monthYear}` : `Expired ${monthYear}`;
+    return options.short ? monthYear : `Best by ${monthYear}`;
+  }
   if (days < -1)
     return options?.short
       ? `Exp ${Math.abs(days)}d ago`

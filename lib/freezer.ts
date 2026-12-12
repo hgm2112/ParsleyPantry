@@ -224,20 +224,26 @@ export type ExpiryChipMode =
 export function expiryChipProps(row: {
   location: string;
   expiration_date: string | null;
+  expiration_month_only?: boolean | null;
   freezer_quality_date: string | null;
   purchased_frozen?: boolean | null;
-}): { date: string | null; mode: ExpiryChipMode } {
+}): { date: string | null; mode: ExpiryChipMode; monthOnly: boolean } {
   if (row.location !== "freezer") {
-    return { date: row.expiration_date, mode: "refrigerated" };
+    return {
+      date: row.expiration_date,
+      mode: "refrigerated",
+      monthOnly: row.expiration_month_only === true,
+    };
   }
   if (row.freezer_quality_date) {
-    return { date: row.freezer_quality_date, mode: "freezer" };
+    return { date: row.freezer_quality_date, mode: "freezer", monthOnly: false };
   }
   // No quality date: bought already frozen (never invent a countdown) vs
   // simply not tracked.
   return {
     date: null,
     mode: row.purchased_frozen ? "freezer-purchased" : "freezer-untracked",
+    monthOnly: false,
   };
 }
 
