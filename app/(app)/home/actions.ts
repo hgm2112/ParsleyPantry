@@ -40,6 +40,11 @@ export async function addLeftover(
       return { ok: false, error: "Couldn't save the leftover — try again." };
     }
 
+    const { error: logError } = await supabase
+      .from("leftover_added_events")
+      .insert({ household_id: householdId });
+    if (logError) console.error("leftover add log failed", logError.message);
+
     revalidatePath("/home");
     return { ok: true, data: { id: data.id as string } };
   } catch (error) {

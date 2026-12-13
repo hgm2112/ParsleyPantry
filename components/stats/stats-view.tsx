@@ -10,6 +10,7 @@ import {
   Flame,
   Leaf,
   Lock,
+  Refrigerator,
   RotateCcw,
   ShoppingBasket,
   Sparkles,
@@ -72,6 +73,7 @@ type Props = {
   planChanges: { created_at: string }[];
   rescueEvents: { created_at: string }[];
   weekChecks: { week_start: string; expired_count: number }[];
+  leftoverEvents: { created_at: string }[];
 };
 
 function fmtDate(iso: string): string {
@@ -389,6 +391,7 @@ export function StatsView({
   planChanges,
   rescueEvents,
   weekChecks,
+  leftoverEvents,
 }: Props) {
   const today = useToday();
   const router = useRouter();
@@ -423,6 +426,11 @@ export function StatsView({
     const allTimePlanning = planningStats(meals, { start: null, end: today }, today, recipeByType);
     const otherMeals = otherMealOccurrences(meals, range);
     const planChangeCount = planChanges.filter((row) => {
+      const iso = localDateOfTimestamp(row.created_at);
+      if (range.start !== null && iso < range.start) return false;
+      return iso <= range.end;
+    }).length;
+    const leftoversAdded = leftoverEvents.filter((row) => {
       const iso = localDateOfTimestamp(row.created_at);
       if (range.start !== null && iso < range.start) return false;
       return iso <= range.end;
@@ -516,6 +524,7 @@ export function StatsView({
       allTimePlanning,
       otherMeals,
       planChangeCount,
+      leftoversAdded,
       perfectWeeks,
       cleanPantryWeeks,
       rescueCount,
@@ -523,7 +532,7 @@ export function StatsView({
       recipeNames,
       snapshot,
     };
-  }, [meals, recipes, items, holds, ingredientLines, planChanges, rescueEvents, weekChecks, period, today]);
+  }, [meals, recipes, items, holds, ingredientLines, planChanges, rescueEvents, weekChecks, leftoverEvents, period, today]);
 
   function setPeriod(value: StatsPeriod) {
     router.replace(`/stats?period=${value}`, { scroll: false });
@@ -573,7 +582,7 @@ export function StatsView({
       </div>
 
       <Section title="Overview" hint="Your cooking at a glance">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
           <StatCard
             label="Meals cooked"
             value={stats.occurrences.length}
@@ -604,6 +613,12 @@ export function StatsView({
             value={stats.noCookCount}
             sub={`${periodLabel(period)} · planned non-cook days`}
             className="border-dashed bg-muted/20"
+          />
+          <StatCard
+            label="Leftovers added"
+            value={stats.leftoversAdded}
+            sub={`${periodLabel(period)} · times you added a leftover`}
+            icon={<Refrigerator className="h-4 w-4" />}
           />
         </div>
       </Section>

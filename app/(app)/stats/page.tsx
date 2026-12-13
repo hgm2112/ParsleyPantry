@@ -30,7 +30,7 @@ export function StatsSkeleton() {
 async function StatsContent() {
   const { supabase, householdId } = await requireDal();
 
-  const [mealsResult, recipesResult, inventoryResult, itemsResult, holdsResult, planChangesResult, rescueResult, weekCheckResult] =
+  const [mealsResult, recipesResult, inventoryResult, itemsResult, holdsResult, planChangesResult, rescueResult, weekCheckResult, leftoverAddedResult] =
     await Promise.all([
       supabase
         .from("meal_plan_days")
@@ -69,6 +69,10 @@ async function StatsContent() {
         .select("week_start, expired_count")
         .eq("household_id", householdId)
         .order("week_start", { ascending: false }),
+      supabase
+        .from("leftover_added_events")
+        .select("created_at")
+        .eq("household_id", householdId),
     ]);
 
   const meals = (mealsResult.data ?? []) as MealPlanDayRow[];
@@ -98,6 +102,7 @@ async function StatsContent() {
   const planChanges = (planChangesResult.data ?? []) as { created_at: string }[];
   const rescueEvents = (rescueResult.data ?? []) as { created_at: string }[];
   const weekChecks = (weekCheckResult.data ?? []) as { week_start: string; expired_count: number }[];
+  const leftoverEvents = (leftoverAddedResult.data ?? []) as { created_at: string }[];
 
   // Record this week's pantry health check (future-only history for "Clean Pantry Week").
   const expiredNow = inventory.filter((row) => {
@@ -155,6 +160,7 @@ async function StatsContent() {
       planChanges={planChanges}
       rescueEvents={rescueEvents}
       weekChecks={weekChecksWithCurrent}
+      leftoverEvents={leftoverEvents}
     />
   );
 }
