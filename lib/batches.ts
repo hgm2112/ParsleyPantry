@@ -137,6 +137,8 @@ export type BatchSnapshot = {
   location: Location;
   quantity: number;
   unit: string | null;
+  package_quantity: number | null;
+  package_unit: string | null;
   expiration_date: string | null;
   expiration_month_only: boolean;
   frozen_at: string | null;
@@ -155,6 +157,8 @@ export function toBatchSnapshot(row: InventoryRow): BatchSnapshot {
     location: row.location,
     quantity: row.quantity,
     unit: row.unit,
+    package_quantity: row.package_quantity ?? null,
+    package_unit: row.package_unit ?? null,
     expiration_date: row.expiration_date,
     expiration_month_only: row.expiration_month_only,
     frozen_at: row.frozen_at,

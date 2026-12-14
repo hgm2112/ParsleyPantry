@@ -82,6 +82,14 @@ const addInputSchema = z.object({
   /** Single-batch quantity. Ignored when `batches` is provided. */
   quantity: z.number().min(0).max(9999).optional(),
   unit: z.string().trim().max(32).nullish(),
+  /** Optional package reference (display only). Math uses quantity + unit. */
+  packageQuantity: z.number().min(0).max(9999).nullish(),
+  packageUnit: z
+    .string()
+    .trim()
+    .max(32)
+    .nullish()
+    .transform((value) => (value ? value : null)),
   expirationDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -324,6 +332,11 @@ export async function addToInventory(
       input.lowThreshold != null && thresholdFactor != null
         ? Math.round(input.lowThreshold * thresholdFactor * 10) / 10
         : (input.lowThreshold ?? null);
+    const packageQuantity =
+      input.packageQuantity == null || !Number.isFinite(input.packageQuantity) || input.packageQuantity <= 0
+        ? null
+        : input.packageQuantity;
+    const packageUnit = (input.packageUnit ?? "").trim() || null;
 
     // One entry per batch: explicit `batches` win, otherwise fall back to the
     // single quantity/expirationDate pair used by older callers.
@@ -524,6 +537,8 @@ export async function addToInventory(
             expiration_date: earliest(existing.expiration_date, expirationDate),
             expiration_month_only: expirationMonthOnly,
             unit: unit ?? existing.unit,
+            package_quantity: packageQuantity ?? existing.package_quantity ?? null,
+            package_unit: packageUnit ?? existing.package_unit ?? null,
             source: input.source ?? existing.source,
             notes: input.notes ?? existing.notes,
             added_by: user.id,
@@ -545,6 +560,8 @@ export async function addToInventory(
           location: input.location,
           quantity: batchQuantity,
           unit,
+          package_quantity: packageQuantity,
+          package_unit: packageUnit,
           expiration_date: expirationDate,
           expiration_month_only: expirationMonthOnly,
           source: input.source ?? null,
@@ -579,6 +596,8 @@ export async function addToInventory(
               quantity: raced.quantity + batchQuantity,
               expiration_month_only: expirationMonthOnly,
               unit: unit ?? raced.unit,
+              package_quantity: packageQuantity ?? raced.package_quantity ?? null,
+              package_unit: packageUnit ?? raced.package_unit ?? null,
               source: input.source ?? raced.source,
               notes: input.notes ?? raced.notes,
               added_by: user.id,
@@ -899,6 +918,13 @@ const batchSnapshotSchema = z.object({
     .max(32)
     .nullish()
     .transform((value) => value ?? null),
+  package_quantity: z.number().min(0).max(9999).nullish().transform((value) => value ?? null),
+  package_unit: z
+    .string()
+    .trim()
+    .max(32)
+    .nullish()
+    .transform((value) => (value?.trim() ? value.trim() : null)),
   expiration_date: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -980,6 +1006,8 @@ export async function restoreBatches(
         location: snap.location,
         quantity: snap.quantity,
         unit: snap.unit,
+        package_quantity: snap.package_quantity ?? null,
+        package_unit: snap.package_unit ?? null,
         expiration_date: snap.expiration_date,
         expiration_month_only: snap.expiration_month_only ?? false,
         frozen_at: snap.frozen_at,
@@ -1011,7 +1039,11 @@ export async function restoreBatches(
           if (!sibling) return { ok: false, error: insertError.message };
           const { error: mergeError } = await supabase
             .from("inventory")
-            .update({ quantity: sibling.quantity + snap.quantity })
+            .update({
+              quantity: sibling.quantity + snap.quantity,
+              package_quantity: snap.package_quantity ?? sibling.package_quantity ?? null,
+              package_unit: snap.package_unit ?? sibling.package_unit ?? null,
+            })
             .eq("id", sibling.id);
           if (mergeError) return { ok: false, error: mergeError.message };
           restored += 1;
@@ -1054,6 +1086,21 @@ const patchSchema = z.object({
   subcategoryId: z.string().uuid().nullish(),
   quantity: z.number().min(0).max(9999).optional(),
   unit: z.string().trim().max(32).nullish(),
+  /** Optional package reference (display only). Math uses quantity + unit. */
+  packageQuantity: z
+    .number()
+    .min(0)
+    .max(9999)
+    .nullish()
+    .transform((value) => (value === undefined ? undefined : (value ?? null))),
+  packageUnit: z
+    .string()
+    .trim()
+    .max(32)
+    .nullish()
+    .transform((value) =>
+      value === undefined ? undefined : ((value ?? "").trim() || null),
+    ),
   location: locationSchema.optional(),
   expirationDate: z
     .string()
@@ -1200,6 +1247,18 @@ export async function updateInventory(
         lowThreshold = Math.round(lowThreshold * factor * 10) / 10;
       }
     }
+    const packageQuantity =
+      input.packageQuantity === undefined
+        ? undefined
+        : input.packageQuantity == null ||
+            !Number.isFinite(input.packageQuantity) ||
+            input.packageQuantity <= 0
+          ? null
+          : input.packageQuantity;
+    const packageUnit =
+      input.packageUnit === undefined
+        ? undefined
+        : (input.packageUnit ?? "").trim() || null;
 
     // Moving locations may collide with an existing batch at the target
     // (same date + storage history) — only then do quantities merge.
@@ -1235,6 +1294,14 @@ export async function updateInventory(
             expiration_date: earliest(target.expiration_date, resultExpiration),
             expiration_month_only: resultExpirationMonthOnly,
             unit: unit ?? target.unit,
+            package_quantity:
+              packageQuantity !== undefined
+                ? packageQuantity
+                : (target.package_quantity ?? current.package_quantity ?? null),
+            package_unit:
+              packageUnit !== undefined
+                ? packageUnit
+                : (target.package_unit ?? current.package_unit ?? null),
             source: input.source ?? target.source,
             notes: input.notes ?? target.notes,
             is_low: input.isLow ?? target.is_low,
@@ -1257,6 +1324,8 @@ export async function updateInventory(
           location: input.location,
           quantity: quantity ?? current.quantity,
           unit: unit ?? undefined,
+          package_quantity: packageQuantity,
+          package_unit: packageUnit,
           expiration_date: expTouched ? resultExpiration : undefined,
           expiration_month_only: expTouched ? resultExpirationMonthOnly : undefined,
           source: input.source ?? undefined,
@@ -1283,6 +1352,8 @@ export async function updateInventory(
       const patch: Record<string, unknown> = {};
       if (quantity !== undefined) patch.quantity = quantity;
       if (unit !== undefined) patch.unit = unit;
+      if (packageQuantity !== undefined) patch.package_quantity = packageQuantity;
+      if (packageUnit !== undefined) patch.package_unit = packageUnit;
       if (expTouched) {
         patch.expiration_date = resultExpiration;
         patch.expiration_month_only = resultExpirationMonthOnly;
@@ -1336,6 +1407,14 @@ export async function updateInventory(
                 .update({
                   quantity: (quantity ?? current.quantity) + sibling.quantity,
                   unit: unit ?? sibling.unit,
+                  package_quantity:
+                    packageQuantity !== undefined
+                      ? packageQuantity
+                      : (sibling.package_quantity ?? current.package_quantity ?? null),
+                  package_unit:
+                    packageUnit !== undefined
+                      ? packageUnit
+                      : (sibling.package_unit ?? current.package_unit ?? null),
                   source: input.source ?? sibling.source,
                   notes: input.notes ?? sibling.notes,
                   is_low: input.isLow ?? sibling.is_low,

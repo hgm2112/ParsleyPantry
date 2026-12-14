@@ -58,7 +58,7 @@ import {
   pickFefoBatch,
   toBatchSnapshot,
 } from "@/lib/batches";
-import { displayQtyUnit, packHintText, packUnitLabel } from "@/lib/stock";
+import { displayQtyUnit, formatPackageInfo, packHintText, packUnitLabel } from "@/lib/stock";
 import type { InventoryEntry, ItemRow, SubcategoryRow } from "@/lib/types";
 
 export function InventoryDetail({
@@ -696,6 +696,11 @@ export function InventoryDetail({
                 ? String(batch.quantity)
                 : batch.quantity.toFixed(2).replace(/0$/, "");
             const nameLabel = (unitText || item.name || "").trim();
+            const packageLabel = formatPackageInfo(
+              batch.package_quantity,
+              batch.package_unit,
+              batch.unit ?? item.unit,
+            );
             return (
               <li
                 key={batch.id}
@@ -720,6 +725,9 @@ export function InventoryDetail({
                       <span className="text-base font-semibold lowercase text-foreground">
                         {nameLabel}
                       </span>
+                    ) : null}
+                    {packageLabel ? (
+                      <span className="text-sm text-muted-foreground">({packageLabel})</span>
                     ) : null}
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 md:mt-0">
@@ -1020,6 +1028,7 @@ export function InventoryDetail({
 
       {batchDialog ? (
         <BatchDialog
+          key={batchDialog.batch?.id ?? "new"}
           item={item}
           subcategoryName={subcategoryName}
           batch={batchDialog.batch}

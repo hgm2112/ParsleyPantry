@@ -70,6 +70,31 @@ export function trimDecimal(value: number): string {
   return value % 1 === 0 ? String(value) : value.toFixed(1);
 }
 
+/** True for sized units like "3 oz" / "16 fl oz" where package-info would be redundant. */
+export function isFixedSizeUnit(unit: string | null | undefined): boolean {
+  if (!unit) return false;
+  const match = unit.trim().match(/^(\d+(?:\.\d+)?)\s*(.+)$/);
+  if (!match) return false;
+  const rest = match[2]!.trim().toLowerCase().replace(/\.$/, "");
+  // Plain counts (6 ea, 12 ct) are confusing input, not a fixed-size container.
+  return !/^(ea|each|ct|count|piece|pieces|pc|pcs|item|items)$/.test(rest);
+}
+
+export function formatPackageInfo(
+  packageQuantity: number | null | undefined,
+  packageUnit: string | null | undefined,
+  mathUnit: string | null | undefined,
+): string | null {
+  if (packageQuantity == null || !Number.isFinite(packageQuantity) || packageQuantity <= 0) return null;
+  const unit = (packageUnit ?? "").trim();
+  if (!unit) return null;
+  const qty = trimDecimal(packageQuantity);
+  const mathIsWeight = weightFactorOf(mathUnit ?? null) != null;
+  const pkgIsWeight = weightFactorOf(unit) != null;
+  if (mathIsWeight && !pkgIsWeight) return `approx. ${qty} ${unit}`;
+  return `${qty} ${unit}`;
+}
+
 const WEIGHT_TO_OZ: Record<string, number> = {
   oz: 1,
   ounce: 1,

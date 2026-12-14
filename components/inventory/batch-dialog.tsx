@@ -33,7 +33,7 @@ import {
 import { formatExpiry, parseDate } from "@/lib/expiry";
 import { formatFreezerQuality } from "@/lib/freezer";
 import { toBatchSnapshot } from "@/lib/batches";
-import { packUnitLabel, suggestQtyUnitFix } from "@/lib/stock";
+import { formatPackageInfo, isFixedSizeUnit, packUnitLabel, suggestQtyUnitFix } from "@/lib/stock";
 import { cn } from "@/lib/utils";
 import type { InventoryEntry, InventoryWithItem, ItemRow, Location } from "@/lib/types";
 
@@ -98,6 +98,15 @@ export function BatchDialog({
   ]);
   const [location, setLocation] = useState<Location>(editing?.location ?? "pantry");
   const [unit, setUnit] = useState(editing?.unit ?? item.unit ?? "");
+  const [packageQty, setPackageQty] = useState(
+    editing?.package_quantity != null ? String(editing.package_quantity) : "",
+  );
+  const [packageUnit, setPackageUnit] = useState(editing?.package_unit ?? "");
+  const [trackBy, setTrackBy] = useState<"count" | "weight">(() => {
+    const u = (editing?.unit ?? item.unit ?? "").trim().toLowerCase();
+    if (["lb", "lbs", "oz", "ounce", "ounces", "g", "gram", "grams", "kg"].includes(u)) return "weight";
+    return "count";
+  });
   // Editing touches one batch; the freezer flow hands off per batch too.
   const single = Boolean(editing) || location === "freezer";
   const [busy, setBusy] = useState(false);
@@ -106,6 +115,12 @@ export function BatchDialog({
 
   const freezerBatch = wasFrozen ? editing : null;
   const unitFix = suggestQtyUnitFix(unit);
+  const fixedSize = isFixedSizeUnit(unit);
+  const pkgInfo = formatPackageInfo(
+    packageQty.trim() === "" ? null : Number(packageQty),
+    packageUnit,
+    unit,
+  );
 
   function handOffToFreeze(row: InventoryEntry, replacedId?: string) {
     onSaved(row, replacedId);
@@ -122,6 +137,14 @@ export function BatchDialog({
 
     const wantsFreezer = location === "freezer" && !wasFrozen;
     const unitValue = unit.trim() || null;
+    const packageQuantityValue =
+      !fixedSize && packageQty.trim() !== "" ? Number(packageQty) : null;
+    const packageUnitValue = !fixedSize ? (packageUnit.trim() || null) : null;
+    if (packageQuantityValue != null && (!Number.isFinite(packageQuantityValue) || packageQuantityValue < 0)) {
+      toast.error("Package amount must be a number");
+      setBusy(false);
+      return;
+    }
 
     if (editing) {
       const batch = batches[0];
@@ -132,6 +155,8 @@ export function BatchDialog({
         expirationMonthOnly: batch.expirationMonthOnly,
         location,
         unit: unitValue,
+        packageQuantity: packageQuantityValue,
+        packageUnit: packageUnitValue,
       });
       setBusy(false);
       if (!result.ok) {
@@ -159,7 +184,9 @@ export function BatchDialog({
       name: item.name,
       location,
       batches,
-      unit: item.unit ?? undefined,
+      unit: unitValue ?? item.unit ?? undefined,
+      packageQuantity: packageQuantityValue,
+      packageUnit: packageUnitValue,
     });
     setBusy(false);
     if (!result.ok) {
@@ -239,12 +266,36 @@ export function BatchDialog({
             />
 
             <div className="space-y-2">
-              <Label htmlFor="batch-unit">Unit</Label>
+              <Label>Track by</Label>
+              <div className="grid grid-cols-2 gap-2">
+                {(["count", "weight"] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => {
+                      setTrackBy(option);
+                      if (!unit.trim()) setUnit(option === "count" ? "ea" : "lb");
+                    }}
+                    className={cn(
+                      "rounded-md border px-3 py-2 text-sm font-semibold transition-colors",
+                      trackBy === option
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "bg-background text-muted-foreground hover:bg-accent",
+                    )}
+                  >
+                    {option === "count" ? "Count" : "Weight"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="batch-unit">{trackBy === "weight" ? "Unit (for recipe math)" : "Unit (for recipe math)"}</Label>
               <Input
                 id="batch-unit"
                 value={unit}
                 onChange={(event) => setUnit(event.target.value)}
-                placeholder="ea, lb, oz, bunch…"
+                placeholder={trackBy === "count" ? "ea, bunch, bag…" : "lb, oz, kg…"}
               />
               <p className="text-xs text-muted-foreground">
                 What kind (ea, lb, oz, bunch…). Put the number in Quantity, not here.
@@ -273,6 +324,33 @@ export function BatchDialog({
                 </div>
               ) : null}
             </div>
+
+            {!fixedSize ? (
+              <div className="space-y-2">
+                <Label>
+                  {trackBy === "weight" ? "Approximate count (optional)" : "Package size/weight (optional)"}
+                </Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    inputMode="decimal"
+                    value={packageQty}
+                    onChange={(event) => setPackageQty(event.target.value)}
+                    placeholder={trackBy === "weight" ? "12" : "5"}
+                    aria-label="Package amount"
+                  />
+                  <Input
+                    value={packageUnit}
+                    onChange={(event) => setPackageUnit(event.target.value)}
+                    placeholder={trackBy === "weight" ? "ea" : "lb"}
+                    aria-label="Package unit"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  For your reference only. Recipe math uses Quantity + Unit above.
+                  {pkgInfo ? ` Will show as “${pkgInfo}”.` : ""}
+                </p>
+              </div>
+            ) : null}
 
             <div className="space-y-2">
               <Label>Location</Label>

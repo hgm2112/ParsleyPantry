@@ -53,7 +53,8 @@ import {
   foodTypeByKey,
   guessFreezerFoodType,
 } from "@/lib/freezer";
-import { suggestQtyUnitFix } from "@/lib/stock";
+import { formatPackageInfo, isFixedSizeUnit, suggestQtyUnitFix } from "@/lib/stock";
+import { cn } from "@/lib/utils";
 import type { ItemRow, Location, SubcategoryRow } from "@/lib/types";
 
 type Props = {
@@ -101,6 +102,9 @@ export function AddForm({
     newExpirationEntry(null, "1"),
   ]);
   const [unit, setUnit] = useState("");
+  const [packageQty, setPackageQty] = useState("");
+  const [packageUnit, setPackageUnit] = useState("");
+  const [trackBy, setTrackBy] = useState<"count" | "weight">("count");
   const [packSize, setPackSize] = useState("");
   const [packUnit, setPackUnit] = useState("");
   const [location, setLocation] = useState<Location>(defaultLocation);
@@ -136,6 +140,12 @@ export function AddForm({
     parsedPackSize >= 2 &&
     packSize.trim() !== "";
   const unitFix = suggestQtyUnitFix(unit);
+  const fixedSizeUnit = isFixedSizeUnit(unit);
+  const packageInfoPreview = formatPackageInfo(
+    packageQty.trim() === "" ? null : Number(packageQty),
+    packageUnit,
+    unit,
+  );
 
   const initialItemId = initialItem?.id ?? null;
 
@@ -163,6 +173,8 @@ export function AddForm({
     canonicalTouchedRef.current = false;
     nameDirtyRef.current = false;
     setEntries([newExpirationEntry(null, "1")]);
+    setPackageQty("");
+    setPackageUnit("");
     void lookupBarcode(initialBarcode ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lookupToken, initialBarcode]);
@@ -417,6 +429,14 @@ export function AddForm({
       toast.error("Enter a quantity for at least one date");
       return;
     }
+    const fixedSize = isFixedSizeUnit(unit);
+    const packageQuantityValue =
+      !fixedSize && packageQty.trim() !== "" ? Number(packageQty) : null;
+    const packageUnitValue = !fixedSize ? (packageUnit.trim() || null) : null;
+    if (packageQuantityValue != null && (!Number.isFinite(packageQuantityValue) || packageQuantityValue < 0)) {
+      toast.error("Package amount must be a number");
+      return;
+    }
     busyRef.current = true;
     setBusy(true);
     let result: Awaited<ReturnType<typeof addToInventory>>;
@@ -430,6 +450,8 @@ export function AddForm({
         location,
         batches,
         unit: unit.trim() || null,
+        packageQuantity: packageQuantityValue,
+        packageUnit: packageUnitValue,
         packSize: packActive ? parsedPackSize : null,
         packUnit: packActive ? (packUnit.trim() || null) : null,
         lowThreshold: lowThreshold ? Number(lowThreshold) : null,
@@ -463,6 +485,9 @@ export function AddForm({
     setMatches([]);
     setEntries([newExpirationEntry(null, "1")]);
     setUnit("");
+    setPackageQty("");
+    setPackageUnit("");
+    setTrackBy("count");
     setPackSize("");
     setPackUnit("");
     setSubcategoryId("");
@@ -693,10 +718,37 @@ export function AddForm({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="unit">Unit</Label>
+            <Label>Track by</Label>
+            <div className="grid grid-cols-2 gap-2">
+              {(["count", "weight"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => {
+                    setTrackBy(option);
+                    if (!unit.trim()) {
+                      setUnit(option === "count" ? "ea" : "lb");
+                      unitDirtyRef.current = true;
+                    }
+                  }}
+                  className={cn(
+                    "rounded-md border px-3 py-2 text-sm font-semibold transition-colors",
+                    trackBy === option
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "bg-background text-muted-foreground hover:bg-accent",
+                  )}
+                >
+                  {option === "count" ? "Count" : "Weight"}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="unit">Unit (for recipe math)</Label>
             <Input
               id="unit"
-              placeholder="ea, lb, oz, bunch…"
+              placeholder={trackBy === "count" ? "ea, bunch, bag…" : "lb, oz, kg…"}
               value={unit}
               onChange={(event) => {
                   setUnit(event.target.value);
@@ -731,6 +783,31 @@ export function AddForm({
               </div>
             ) : null}
           </div>
+
+          {!fixedSizeUnit ? (
+            <div className="space-y-2">
+              <Label>{trackBy === "weight" ? "Approximate count (optional)" : "Package size/weight (optional)"}</Label>
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  inputMode="decimal"
+                  value={packageQty}
+                  onChange={(event) => setPackageQty(event.target.value)}
+                  placeholder={trackBy === "weight" ? "12" : "5"}
+                  aria-label="Package amount"
+                />
+                <Input
+                  value={packageUnit}
+                  onChange={(event) => setPackageUnit(event.target.value)}
+                  placeholder={trackBy === "weight" ? "ea" : "lb"}
+                  aria-label="Package unit"
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                For your reference only. Recipe math uses Quantity + Unit above.
+                {packageInfoPreview ? ` Will show as “${packageInfoPreview}”.` : ""}
+              </p>
+            </div>
+          ) : null}
 
           <div className="space-y-2">
             <Label htmlFor="pack">Pieces per pack</Label>

@@ -95,6 +95,10 @@ export interface InventoryRow {
   location: Location;
   quantity: number;
   unit: string | null;
+  /** Optional package reference (display only). Math uses quantity + unit. */
+  package_quantity: number | null;
+  /** Optional package reference unit (display only). */
+  package_unit: string | null;
   expiration_date: string | null;
   /** True when the user entered only month+year; expiration_date stores that month's last day. */
   expiration_month_only: boolean;
