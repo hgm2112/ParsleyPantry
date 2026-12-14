@@ -20,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { addDays, monthEndIso, startOfToday, toDateString } from "@/lib/expiry";
+import { addDays, startOfToday, toDateString } from "@/lib/expiry";
 import {
   FREEZER_FOOD_TYPES,
   FREEZER_GROUPS,
@@ -301,44 +301,38 @@ export function FreezerFields({
   );
 }
 
-const MONTH_LABELS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
-function daysInMonth(year: number, month: number): number {
-  return new Date(year, month, 0).getDate();
+function isoToMMDDYYYY(value: string | null | undefined): string {
+  if (!value) return "";
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return "";
+  return `${match[2]}/${match[3]}/${match[1]}`;
 }
 
-type DateParts = { year: number | null; month: number | null; day: number | null };
-
-function partsFromIso(value: string | null): DateParts {
-  if (!value) return { year: null, month: null, day: null };
-  const [year, month, day] = value.split("-").map(Number);
-  if (!year || !month || !day) return { year: null, month: null, day: null };
-  return { year, month, day };
+function formatDateInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 8);
+  const mm = digits.slice(0, 2);
+  const dd = digits.slice(2, 4);
+  const yyyy = digits.slice(4, 8);
+  if (digits.length <= 2) return mm;
+  if (digits.length <= 4) return `${mm}/${dd}`;
+  return `${mm}/${dd}/${yyyy}`;
 }
 
-function isoFromParts(parts: DateParts): string | null {
-  if (parts.year == null || parts.month == null || parts.day == null) return null;
-  return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+function parseMMDDYYYYToIso(value: string): string | null {
+  const match = value.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return null;
+  const month = Number(match[1]);
+  const day = Number(match[2]);
+  const year = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || year < 2000 || year > 2100) return null;
+  const maxDay = new Date(year, month, 0).getDate();
+  if (day > maxDay) return null;
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 /**
- * Month / Day / Year dropdowns that emit an ISO date (or null while incomplete).
- * In month-only mode, day is omitted and the emitted date is that month's last
- * day. Days clamp to the selected month and the year list spans
- * current−1…current+10. Key callers by value/mode so external changes reset it.
+ * Single MM/DD/YYYY date field that emits an ISO date (or null while incomplete/invalid).
+ * Callers should key it by value/bump so external changes (chips/clear) reset it.
  */
 export function DateSelect({
   value,
@@ -353,126 +347,29 @@ export function DateSelect({
   className?: string;
   disabled?: boolean;
 }) {
-  const [parts, setParts] = useState<DateParts>(() => partsFromIso(value));
-
-  const currentYear = startOfToday().getFullYear();
-  const years: number[] = [];
-  for (let year = currentYear + 10; year >= currentYear - 1; year -= 1) {
-    years.push(year);
-  }
-
-  function emit(next: DateParts, nextMonthOnly: boolean) {
-    let day = next.day;
-    if (next.month != null && day != null) {
-      const maxDay = daysInMonth(next.year ?? currentYear, next.month);
-      if (day > maxDay) day = maxDay;
-    }
-    const clamped: DateParts = { ...next, day };
-    setParts(clamped);
-    if (nextMonthOnly) {
-      if (clamped.year != null && clamped.month != null) {
-        onChange(monthEndIso(clamped.year, clamped.month), true);
-      } else {
-        onChange(null, true);
-      }
-      return;
-    }
-    onChange(isoFromParts(clamped), false);
-  }
-
-  const monthItems = MONTH_LABELS.map((label, index) => ({
-    value: String(index + 1),
-    label,
-  }));
-  const maxDay = daysInMonth(parts.year ?? currentYear, parts.month ?? 1);
-  const dayItems = Array.from({ length: maxDay }, (_, index) => ({
-    value: String(index + 1),
-    label: String(index + 1),
-  }));
-  const yearItems = years.map((year) => ({ value: String(year), label: String(year) }));
+  const [text, setText] = useState(() => isoToMMDDYYYY(value));
 
   return (
-    <div className={cn("space-y-1.5", className)}>
-      <div
-        className={cn(
-          "grid gap-1.5",
-          monthOnly ? "grid-cols-[1.6fr_1fr]" : "grid-cols-[1.6fr_0.8fr_1fr]",
-        )}
-      >
-        <Select
-          value={parts.month != null ? String(parts.month) : null}
-          items={monthItems}
-          onValueChange={(next) =>
-            emit({ ...parts, month: next ? Number(next) : null }, monthOnly)
-          }
-          disabled={disabled}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="Month" />
-          </SelectTrigger>
-          <SelectContent>
-            {monthItems.map((entry) => (
-              <SelectItem key={entry.value} value={entry.value}>
-                {entry.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        {!monthOnly ? (
-          <Select
-            value={parts.day != null ? String(parts.day) : null}
-            items={dayItems}
-            onValueChange={(next) =>
-              emit({ ...parts, day: next ? Number(next) : null }, monthOnly)
-            }
-            disabled={disabled}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Day" />
-            </SelectTrigger>
-            <SelectContent>
-              {dayItems.map((entry) => (
-                <SelectItem key={entry.value} value={entry.value}>
-                  {entry.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : null}
-
-        <Select
-          value={parts.year != null ? String(parts.year) : null}
-          items={yearItems}
-          onValueChange={(next) =>
-            emit({ ...parts, year: next ? Number(next) : null }, monthOnly)
-          }
-          disabled={disabled}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="Year" />
-          </SelectTrigger>
-          <SelectContent>
-            {yearItems.map((entry) => (
-              <SelectItem key={entry.value} value={entry.value}>
-                {entry.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Checkbox
-          checked={monthOnly}
-          onCheckedChange={(checked) => {
-            const next = checked === true;
-            emit(next ? parts : { ...parts, day: null }, next);
-          }}
-          disabled={disabled}
-        />
-        Month &amp; year only
-      </label>
+    <div className={cn("space-y-1", className)}>
+      <Input
+        inputMode="numeric"
+        placeholder="MM/DD/YYYY"
+        aria-label="Expiration date"
+        value={text}
+        onChange={(event) => {
+          const next = formatDateInput(event.target.value);
+          setText(next);
+          const iso = parseMMDDYYYYToIso(next);
+          onChange(iso, false);
+        }}
+        disabled={disabled}
+        className="h-11"
+      />
+      {monthOnly ? (
+        <p className="text-[11px] text-muted-foreground">
+          This date was saved as month-only before. Pick any day to keep it simple.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -620,7 +517,7 @@ export function ExpirationEntries({
 
       {entries.map((entry) => (
         <div key={entry.id} className="space-y-2 rounded-lg border bg-muted/20 p-2.5">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <Input
               type="number"
               inputMode="decimal"
@@ -631,7 +528,7 @@ export function ExpirationEntries({
               value={entry.quantity}
               onChange={(event) => update(entry.id, { quantity: event.target.value })}
               disabled={disabled}
-              className="w-16 shrink-0 text-center"
+              className="h-11 w-24 shrink-0 text-center text-2xl font-extrabold"
             />
             <DateSelect
               key={`${entry.id}:${entry.date ?? "none"}:${entry.monthOnly ? "m" : "d"}:${entry.bump ?? 0}`}
