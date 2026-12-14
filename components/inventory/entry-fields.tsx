@@ -441,7 +441,7 @@ export function entriesToBatches(
 }
 
 const EXPIRY_CHIP =
-  "rounded-full border-2 px-2 py-0.5 text-muted-foreground disabled:opacity-50";
+  "w-full whitespace-nowrap rounded-full border-2 px-1 py-1 text-[11px] text-center text-muted-foreground disabled:opacity-50";
 
 /**
  * Repeatable expiration rows: a quantity per date, chips under each date, and a
@@ -552,7 +552,7 @@ export function ExpirationEntries({
             ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="grid grid-cols-4 items-center gap-1.5 text-[11px]">
             <button
               type="button"
               className={EXPIRY_CHIP}
