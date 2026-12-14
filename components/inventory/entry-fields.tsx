@@ -330,6 +330,18 @@ function parseMMDDYYYYToIso(value: string): string | null {
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
+function cursorForDigitCount(formatted: string, digitCount: number): number {
+  if (digitCount <= 0) return 0;
+  let seen = 0;
+  for (let i = 0; i < formatted.length; i += 1) {
+    if (/\d/.test(formatted[i] ?? "")) {
+      seen += 1;
+      if (seen >= digitCount) return i + 1;
+    }
+  }
+  return formatted.length;
+}
+
 /**
  * Single MM/DD/YYYY date field that emits an ISO date (or null while incomplete/invalid).
  * Callers should key it by value/bump so external changes (chips/clear) reset it.
@@ -357,8 +369,16 @@ export function DateSelect({
         aria-label="Expiration date"
         value={text}
         onChange={(event) => {
-          const next = formatDateInput(event.target.value);
+          const input = event.target as HTMLInputElement;
+          const raw = input.value;
+          const cursor = input.selectionStart ?? raw.length;
+          const digitsBeforeCursor = raw.slice(0, cursor).replace(/\D/g, "").length;
+          const next = formatDateInput(raw);
+          const nextCursor = cursorForDigitCount(next, digitsBeforeCursor);
           setText(next);
+          requestAnimationFrame(() => {
+            input.setSelectionRange(nextCursor, nextCursor);
+          });
           const iso = parseMMDDYYYYToIso(next);
           onChange(iso, false);
         }}
@@ -531,7 +551,7 @@ export function ExpirationEntries({
               className="h-11 w-24 shrink-0 text-center text-2xl font-extrabold"
             />
             <DateSelect
-              key={`${entry.id}:${entry.date ?? "none"}:${entry.monthOnly ? "m" : "d"}:${entry.bump ?? 0}`}
+              key={`${entry.id}:${entry.bump ?? 0}`}
               value={entry.date}
               monthOnly={entry.monthOnly === true}
               onChange={(date, monthOnly) => update(entry.id, { date, monthOnly })}
