@@ -859,7 +859,7 @@ export function AddForm({
             <p className="text-xs text-muted-foreground">
               {packActive
                 ? `1 pack = ${parsedPackSize} ${packUnit.trim() || "pieces"} — stock and low threshold count in pieces.`
-                : "Optional — set if you buy this in multipacks (e.g. 12 for a dozen). Leave blank for single items."}
+                : "Only for items sold in same-size packs, like 12 eggs per carton. Leave blank for variable items like produce."}
             </p>
           </div>
 

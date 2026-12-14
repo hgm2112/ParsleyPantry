@@ -958,7 +958,7 @@ export function InventoryDetail({
                 </p>
               </>
             ) : (
-              <p>Optional — buying a box of 12 would be pack size 12 (blank = not a pack item).</p>
+              <p>Only for items sold in same-size packs, like 12 eggs per carton. Leave blank for variable items like produce.</p>
             )}
           </div>
         </div>
