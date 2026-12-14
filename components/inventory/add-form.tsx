@@ -864,7 +864,7 @@ export function AddForm({
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button
             type="button"
-            className="flex-1"
+            className="h-12 flex-1 sm:h-10"
             disabled={busy || !!barcodeConflictName}
             onClick={() => void saveCurrent("navigate")}
           >
@@ -873,7 +873,7 @@ export function AddForm({
           </Button>
           <Button
             type="button"
-            className="flex-1"
+            className="h-12 flex-1 sm:h-10"
             disabled={busy || !!barcodeConflictName}
             onClick={() => void saveCurrent("scan-again")}
           >
