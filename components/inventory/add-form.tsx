@@ -726,9 +726,21 @@ export function AddForm({
                   type="button"
                   onClick={() => {
                     setTrackBy(option);
-                    if (!unit.trim()) {
-                      setUnit(option === "count" ? "ea" : "lb");
-                      unitDirtyRef.current = true;
+                    const normalized = unit.trim().toLowerCase().replace(/\.$/, "");
+                    const weightUnits = new Set(["oz", "ounce", "ounces", "lb", "lbs", "pound", "pounds", "g", "gr", "gram", "grams", "kg", "kgs"]);
+                    const countUnits = new Set(["ea", "each", "ct", "count", "piece", "pieces", "pc", "pcs", "item", "items"]);
+                    const isWeight = weightUnits.has(normalized) || /^(\d+(?:\.\d+)?)\s*(oz|ounce|ounces|lb|lbs|pound|pounds|g|gr|gram|grams|kg|kgs|fl\s*oz|ml|l)\.?$/.test(normalized);
+                    const isCount = countUnits.has(normalized);
+                    if (option === "count") {
+                      if (!normalized || isWeight) {
+                        setUnit("ea");
+                        unitDirtyRef.current = true;
+                      }
+                    } else {
+                      if (!normalized || isCount) {
+                        setUnit("lb");
+                        unitDirtyRef.current = true;
+                      }
                     }
                   }}
                   className={cn(
