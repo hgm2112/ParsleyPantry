@@ -689,35 +689,6 @@ export function AddForm({
 
         <section className="space-y-3 rounded-xl border bg-background p-4">
           <div className="space-y-2">
-            <Label>Sub-category</Label>
-            <Select
-              value={subcategoryId || "__none"}
-              items={[
-                { value: "__none", label: "None" },
-                ...subcategories.map((subcategory) => ({
-                  value: subcategory.id,
-                  label: subcategory.name,
-                })),
-              ]}
-              onValueChange={(value) =>
-                setSubcategoryId(value && value !== "__none" ? value : "")
-              }
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="None" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none">None</SelectItem>
-                {subcategories.map((subcategory) => (
-                  <SelectItem key={subcategory.id} value={subcategory.id}>
-                    {subcategory.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
             <Label>Track by</Label>
             <div className="grid grid-cols-2 gap-2">
               {(["count", "weight"] as const).map((option) => (
@@ -820,6 +791,44 @@ export function AddForm({
               </p>
             </div>
           ) : null}
+        </section>
+
+        <section className="space-y-3 rounded-xl border bg-background p-4">
+          <div className="space-y-1">
+            <p className="text-sm font-semibold">Rules for this item</p>
+            <p className="text-xs text-muted-foreground">
+              These settings apply to this item overall, not just one batch.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Sub-category</Label>
+            <Select
+              value={subcategoryId || "__none"}
+              items={[
+                { value: "__none", label: "None" },
+                ...subcategories.map((subcategory) => ({
+                  value: subcategory.id,
+                  label: subcategory.name,
+                })),
+              ]}
+              onValueChange={(value) =>
+                setSubcategoryId(value && value !== "__none" ? value : "")
+              }
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="None" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none">None</SelectItem>
+                {subcategories.map((subcategory) => (
+                  <SelectItem key={subcategory.id} value={subcategory.id}>
+                    {subcategory.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
           <div className="space-y-2">
             <Label htmlFor="pack">Pieces per pack</Label>

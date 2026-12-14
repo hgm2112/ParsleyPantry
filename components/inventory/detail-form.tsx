@@ -753,37 +753,6 @@ export function InventoryDetail({
 
       <section className="space-y-3 rounded-xl border bg-background p-4">
         <div className="space-y-2">
-          <Label>Sub-category</Label>
-          <Select
-            value={item.subcategory_id ?? "__none"}
-            items={[
-              { value: "__none", label: "None" },
-              ...subcategories.map((subcategory) => ({
-                value: subcategory.id,
-                label: subcategory.name,
-              })),
-            ]}
-            onValueChange={(value) =>
-              void patchItem({
-                subcategoryId: value && value !== "__none" ? value : null,
-              })
-            }
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="None" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none">None</SelectItem>
-              {subcategories.map((subcategory) => (
-                <SelectItem key={subcategory.id} value={subcategory.id}>
-                  {subcategory.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-2">
           <div className="flex items-center gap-1.5">
             <Label htmlFor="barcode">Barcode</Label>
             <Popover>
@@ -914,6 +883,46 @@ export function InventoryDetail({
           <p className="text-xs text-muted-foreground">
             What kind (ea, lb, oz, bunch…). Put the number in Quantity, not here.
           </p>
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-xl border bg-background p-4">
+        <div className="space-y-1">
+          <p className="text-sm font-semibold">Rules for this item</p>
+          <p className="text-xs text-muted-foreground">
+            These settings apply to this item overall, not just one batch.
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <Label>Sub-category</Label>
+          <Select
+            value={item.subcategory_id ?? "__none"}
+            items={[
+              { value: "__none", label: "None" },
+              ...subcategories.map((subcategory) => ({
+                value: subcategory.id,
+                label: subcategory.name,
+              })),
+            ]}
+            onValueChange={(value) =>
+              void patchItem({
+                subcategoryId: value && value !== "__none" ? value : null,
+              })
+            }
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="None" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none">None</SelectItem>
+              {subcategories.map((subcategory) => (
+                <SelectItem key={subcategory.id} value={subcategory.id}>
+                  {subcategory.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         <div className="space-y-2">
