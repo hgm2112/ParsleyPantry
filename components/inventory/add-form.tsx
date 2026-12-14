@@ -739,7 +739,9 @@ export function AddForm({
                 }}
             />
             <p className="text-xs text-muted-foreground">
-              What kind (ea, lb, oz, bunch…). Put the number in Quantity, not here.
+              {trackBy === "weight"
+                ? "What kind (lb, oz…). Put the number in Quantity, not here."
+                : "What kind (ea, bunch, eggs…). Put the number in Quantity, not here."}
             </p>
             {unitFix ? (
               <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-800 dark:text-amber-200">
