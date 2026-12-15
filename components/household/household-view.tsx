@@ -273,6 +273,20 @@ export function HouseholdView({
                 </span>
               ) : null}
             </p>
+            <div
+              className="mt-1.5 flex w-fit overflow-hidden rounded-md border"
+              aria-label="Inventory section"
+            >
+              <Link
+                href="/inventory"
+                className="bg-background px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:bg-accent"
+              >
+                Pantry
+              </Link>
+              <span className="bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground">
+                Household
+              </span>
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <div className="flex h-9 shrink-0 overflow-hidden rounded-md">
