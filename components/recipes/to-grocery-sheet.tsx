@@ -18,27 +18,24 @@ import { addRecipeToGrocery } from "@/app/(app)/recipes/actions";
 import type { RecipeIngredientRow } from "@/lib/types";
 
 /**
- * Pick which ingredients go onto the shopping list. Selection initializes
- * from each row's remembered `on_shopping_list` and is persisted on confirm.
- * The parent mounts this only while open, so state re-inits every time.
+ * Pick which ingredients go onto the shopping list. Selection defaults to
+ * missing (not-in-pantry) ingredients passed by the parent. The parent mounts
+ * this only while open, so state re-inits every time.
  */
 export function ToGrocerySheet({
   onOpenChange,
   recipeId,
   ingredients,
+  defaultSelectedIds,
 }: {
   onOpenChange: (open: boolean) => void;
   recipeId: string;
   ingredients: RecipeIngredientRow[];
+  defaultSelectedIds?: string[];
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(
-    () =>
-      new Set(
-        ingredients
-          .filter((ingredient) => ingredient.on_shopping_list)
-          .map((ingredient) => ingredient.id),
-      ),
+    () => new Set(defaultSelectedIds ?? []),
   );
   const [busy, setBusy] = useState(false);
 

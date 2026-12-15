@@ -1128,6 +1128,18 @@ export function RecipeEditor({
           }}
           recipeId={recipe.id}
           ingredients={ingredients}
+          defaultSelectedIds={ingredients
+            .filter(
+              (ingredient) =>
+                rowStatus({
+                  name: ingredient.name,
+                  quantity_text: ingredient.quantity_text ?? "",
+                  optional: ingredient.optional ?? false,
+                  on_shopping_list: ingredient.on_shopping_list ?? false,
+                  item_id: ingredient.item_id ?? null,
+                }).tone === "missing",
+            )
+            .map((ingredient) => ingredient.id)}
         />
       ) : null}
       </form>
