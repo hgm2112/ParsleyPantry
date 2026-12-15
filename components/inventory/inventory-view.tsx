@@ -601,20 +601,22 @@ function InventoryItemCard({
   const quantity =
     tab === "all" ? group.totalQuantity : (group.locationTotals[tab] ?? 0);
   const [qtyOverride, setQtyOverride] = useState<number | null>(null);
-  const pendingRef = useRef(0);
-  const flushingRef = useRef(false);
   const displayedQuantity = qtyOverride ?? quantity;
+  const baseQtyRef = useRef<number | null>(null);
+  const pendingDeltaRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const targetRef = useRef<{ id: string; quantity: number } | null>(null);
+  useEffect(() => {
+    if (pendingDeltaRef.current === 0 && timerRef.current == null) {
+      setQtyOverride(null);
+    }
+  }, [quantity]);
   const chipEntry = pickFefoBatch(scoped) ?? batches[0];
   const unit = scoped[0]?.unit ?? batches[0]?.unit ?? item.unit;
   const { unitText } = displayQtyUnit(displayedQuantity, unit);
   const scopedLocations = tab === "all" ? group.locations : [tab];
   const multi = multiDate(scoped);
   const low = group.low;
-
-  const baseQtyRef = useRef<number | null>(null);
-  const pendingDeltaRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const targetRef = useRef<{ id: string; quantity: number } | null>(null);
 
   function scheduleFlush() {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -635,7 +637,7 @@ function InventoryItemCard({
     baseQtyRef.current = null;
     targetRef.current = null;
     if (delta === 0 || baseQty == null) {
-      setQtyOverride(null);
+      if (pendingDeltaRef.current === 0) setQtyOverride(null);
       return;
     }
     if (delta > 0) {
@@ -674,7 +676,7 @@ function InventoryItemCard({
         },
       });
     }
-    setQtyOverride(null);
+    // Keep the optimistic number until refreshed props arrive (avoids bounce).
     router.refresh();
   }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Loader2,
@@ -71,6 +71,19 @@ export function HouseholdView({
   const [qtyById, setQtyById] = useState<Record<string, number>>({});
   const pendingRef = useRef<Record<string, number>>({});
   const flushingRef = useRef<Record<string, boolean>>({});
+  useEffect(() => {
+    setQtyById((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const row of rows) {
+        if ((pendingRef.current[row.id] ?? 0) === 0 && !flushingRef.current[row.id] && next[row.id] !== undefined) {
+          delete next[row.id];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [rows]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -159,11 +172,7 @@ export function HouseholdView({
           return;
         }
       }
-      setQtyById((current) => {
-        const next = { ...current };
-        delete next[id];
-        return next;
-      });
+      // Keep optimistic number until refreshed props arrive (avoids bounce).
       router.refresh();
     } finally {
       flushingRef.current[id] = false;
