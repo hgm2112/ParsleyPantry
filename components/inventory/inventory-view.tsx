@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -600,34 +600,111 @@ function InventoryItemCard({
   const scoped = scopedBatches(batches, tab);
   const quantity =
     tab === "all" ? group.totalQuantity : (group.locationTotals[tab] ?? 0);
+  const [qtyOverride, setQtyOverride] = useState<number | null>(null);
+  const pendingRef = useRef(0);
+  const flushingRef = useRef(false);
+  const displayedQuantity = qtyOverride ?? quantity;
   const chipEntry = pickFefoBatch(scoped) ?? batches[0];
   const unit = scoped[0]?.unit ?? batches[0]?.unit ?? item.unit;
-  const { unitText } = displayQtyUnit(quantity, unit);
+  const { unitText } = displayQtyUnit(displayedQuantity, unit);
   const scopedLocations = tab === "all" ? group.locations : [tab];
   const multi = multiDate(scoped);
   const low = group.low;
 
-  async function quickUse() {
-    const result = await consumeFromItem({
-      itemId: item.id,
-      amount: 1,
-      location: tab === "all" ? undefined : tab,
-      addToGrocery: false,
-    });
-    if (!result.ok) {
-      toast.error(result.error);
+  const baseQtyRef = useRef<number | null>(null);
+  const pendingDeltaRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const targetRef = useRef<{ id: string; quantity: number } | null>(null);
+
+  function scheduleFlush() {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      void flushQty();
+    }, 450);
+  }
+
+  async function flushQty() {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    const delta = pendingDeltaRef.current;
+    const baseQty = baseQtyRef.current;
+    const target = targetRef.current;
+    pendingDeltaRef.current = 0;
+    baseQtyRef.current = null;
+    targetRef.current = null;
+    if (delta === 0 || baseQty == null) {
+      setQtyOverride(null);
       return;
     }
-    toast.success(`Used 1 ${item.name}`, {
-      action: {
-        label: "Undo",
-        onClick: () => void restoreBatches({ snapshots: result.data.snapshots }),
-      },
-    });
+    if (delta > 0) {
+      if (!target) {
+        setQtyOverride(null);
+        return;
+      }
+      const result = await updateInventory({
+        inventoryId: target.id,
+        quantity: target.quantity + delta,
+      });
+      if (!result.ok) {
+        setQtyOverride(null);
+        toast.error(result.error);
+        router.refresh();
+        return;
+      }
+    } else {
+      const amount = Math.abs(delta);
+      const result = await consumeFromItem({
+        itemId: item.id,
+        amount,
+        location: tab === "all" ? undefined : tab,
+        addToGrocery: false,
+      });
+      if (!result.ok) {
+        setQtyOverride(null);
+        toast.error(result.error);
+        router.refresh();
+        return;
+      }
+      toast.success(amount === 1 ? `Used 1 ${item.name}` : `Used ${amount} ${item.name}`, {
+        action: {
+          label: "Undo",
+          onClick: () => void restoreBatches({ snapshots: result.data.snapshots }),
+        },
+      });
+    }
+    setQtyOverride(null);
     router.refresh();
   }
 
+  function quickUse() {
+    const current = qtyOverride ?? quantity;
+    if (current <= 0) return;
+    if (current <= 1 && pendingDeltaRef.current <= 0) {
+      setUseLastOpen(true);
+      return;
+    }
+    if (baseQtyRef.current == null) baseQtyRef.current = quantity;
+    if (pendingDeltaRef.current > 0) {
+      // switching direction: flush pending adds first
+      void flushQty();
+      baseQtyRef.current = quantity;
+    }
+    pendingDeltaRef.current -= 1;
+    setQtyOverride(Math.max(0, (baseQtyRef.current ?? quantity) + pendingDeltaRef.current));
+    scheduleFlush();
+  }
+
   async function confirmUseLast() {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    pendingDeltaRef.current = 0;
+    baseQtyRef.current = null;
+    targetRef.current = null;
+    setQtyOverride(null);
     const result = await consumeFromItem({
       itemId: item.id,
       amount: quantity,
@@ -638,29 +715,32 @@ function InventoryItemCard({
       toast.error(result.error);
       return;
     }
-    toast.success(
-      `Used the last ${item.name} · removed from pantry`,
-      {
-        action: {
-          label: "Undo",
-          onClick: () =>
-            void restoreBatches({ snapshots: result.data.snapshots }),
-        },
-        duration: 8000,
+    toast.success(`Used the last ${item.name} · removed from pantry`, {
+      action: {
+        label: "Undo",
+        onClick: () => void restoreBatches({ snapshots: result.data.snapshots }),
       },
-    );
+      duration: 8000,
+    });
     router.refresh();
   }
 
-  async function quickAdd() {
+  function quickAdd() {
     const target = pickFefoBatch(scoped);
     if (!target) return;
-    const result = await updateInventory({
-      inventoryId: target.id,
-      quantity: target.quantity + 1,
-    });
-    if (!result.ok) toast.error(result.error);
-    else router.refresh();
+    if (baseQtyRef.current == null) baseQtyRef.current = quantity;
+    if (targetRef.current == null) {
+      targetRef.current = { id: target.id, quantity: target.quantity };
+    }
+    if (pendingDeltaRef.current < 0) {
+      // switching direction: flush pending consumes first
+      void flushQty();
+      baseQtyRef.current = quantity;
+      targetRef.current = { id: target.id, quantity: target.quantity };
+    }
+    pendingDeltaRef.current += 1;
+    setQtyOverride((baseQtyRef.current ?? quantity) + pendingDeltaRef.current);
+    scheduleFlush();
   }
 
   /** Reset view/edit mode whenever the info popover closes. */
@@ -877,10 +957,10 @@ function InventoryItemCard({
               <Plus className="h-3.5 w-3.5" />
             </Button>
             <span className="min-w-8 text-center text-sm font-extrabold tabular-nums">
-              {quantity % 1 === 0 ? quantity : quantity.toFixed(1)}
-              {packCount(quantity, item) ? (
+              {displayedQuantity % 1 === 0 ? displayedQuantity : displayedQuantity.toFixed(1)}
+              {packCount(displayedQuantity, item) ? (
                 <span className="text-xs text-muted-foreground ml-0.5">
-                  ({packHintText(quantity, item)})
+                  ({packHintText(displayedQuantity, item)})
                 </span>
               ) : null}
             </span>
@@ -889,8 +969,9 @@ function InventoryItemCard({
               size="icon-sm"
               aria-label={`Use one ${item.name}`}
               onClick={() => {
-                if (quantity <= 1) setUseLastOpen(true);
-                else void quickUse();
+                const current = qtyOverride ?? quantity;
+                if (current <= 1) setUseLastOpen(true);
+                else quickUse();
               }}
             >
               <Minus className="h-3.5 w-3.5" />

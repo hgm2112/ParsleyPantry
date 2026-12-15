@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Loader2,
@@ -67,8 +67,10 @@ export function HouseholdView({
   const [lowOnly, setLowOnly] = useState(false);
   const [sortKey, setSortKey] = useState("name-az");
   const [scanOpen, setScanOpen] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<HouseholdItemRow | null>(null);
+  const [qtyById, setQtyById] = useState<Record<string, number>>({});
+  const pendingRef = useRef<Record<string, number>>({});
+  const flushingRef = useRef<Record<string, boolean>>({});
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -123,17 +125,59 @@ export function HouseholdView({
     count: counts.byCategory[category] ?? 0,
   }));
 
-  async function handleQty(row: HouseholdItemRow, delta: number) {
-    if (busyId) return;
-    setBusyId(row.id);
-    const result = await adjustHouseholdQuantity(row.id, delta);
-    setBusyId(null);
-    if (!result.ok) {
-      toast.error(result.error);
-      return;
+  function displayQty(row: HouseholdItemRow): number {
+    return qtyById[row.id] ?? row.quantity;
+  }
+
+  async function flushQty(id: string, name: string) {
+    if (flushingRef.current[id]) return;
+    flushingRef.current[id] = true;
+    try {
+      while ((pendingRef.current[id] ?? 0) !== 0) {
+        const delta = pendingRef.current[id] ?? 0;
+        pendingRef.current[id] = 0;
+        const result = await adjustHouseholdQuantity(id, delta);
+        if (!result.ok) {
+          pendingRef.current[id] = 0;
+          setQtyById((current) => {
+            const next = { ...current };
+            delete next[id];
+            return next;
+          });
+          toast.error(result.error);
+          router.refresh();
+          return;
+        }
+        if (result.data.deleted) {
+          setQtyById((current) => {
+            const next = { ...current };
+            delete next[id];
+            return next;
+          });
+          toast.success(`${name} removed (out of stock)`);
+          router.refresh();
+          return;
+        }
+      }
+      setQtyById((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+      router.refresh();
+    } finally {
+      flushingRef.current[id] = false;
+      if ((pendingRef.current[id] ?? 0) !== 0) void flushQty(id, name);
     }
-    if (result.data.deleted) toast.success(`${row.name} removed (out of stock)`);
-    router.refresh();
+  }
+
+  function handleQty(row: HouseholdItemRow, delta: number) {
+    const current = displayQty(row);
+    const next = Math.max(0, current + delta);
+    if (next === current) return;
+    setQtyById((prev) => ({ ...prev, [row.id]: next }));
+    pendingRef.current[row.id] = (pendingRef.current[row.id] ?? 0) + delta;
+    void flushQty(row.id, row.name);
   }
 
   async function handleGrocery(row: HouseholdItemRow) {
@@ -394,24 +438,22 @@ export function HouseholdView({
                         variant="outline"
                         size="icon-sm"
                         aria-label={`Add one ${row.name}`}
-                        disabled={busyId !== null}
-                        onClick={() => void handleQty(row, 1)}
+                        onClick={() => handleQty(row, 1)}
                       >
-                        {busyId === row.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Plus className="h-3.5 w-3.5" />
-                        )}
+                        <Plus className="h-3.5 w-3.5" />
                       </Button>
                       <span className="min-w-8 text-center text-sm font-extrabold tabular-nums">
-                        {row.quantity % 1 === 0 ? row.quantity : row.quantity.toFixed(1)}
+                        {(() => {
+                          const qty = displayQty(row);
+                          return qty % 1 === 0 ? qty : qty.toFixed(1);
+                        })()}
                       </span>
                       <Button
                         variant="outline"
                         size="icon-sm"
                         aria-label={`Remove one ${row.name}`}
-                        disabled={busyId !== null}
-                        onClick={() => void handleQty(row, -1)}
+                        disabled={displayQty(row) <= 0}
+                        onClick={() => handleQty(row, -1)}
                       >
                         <Minus className="h-3.5 w-3.5" />
                       </Button>
