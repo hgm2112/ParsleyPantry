@@ -166,6 +166,68 @@ const SIZE_TOKENS = new Set([
   "fl",
 ]);
 
+function trimUnitNumber(value: number): string {
+  if (Number.isInteger(value)) return String(value);
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/**
+ * Display-side unit normalization. No DB change, no canonical base units.
+ * - Strips metric parens from mixed strings ("12 oz (340 g)" -> "12 oz")
+ * - Converts lone metric strings OFF returns ("340 g" -> "12 oz", "500 ml" -> "16.9 fl oz")
+ * - Leaves non-metric/count/container units alone ("16 oz can", "18 potatoes")
+ * - Returns "" for unknown/guessy values ("various")
+ */
+export function normalizeUnitText(unit: string | null | undefined): string {
+  const raw = (unit ?? "").trim();
+  if (!raw) return "";
+  if (/^(various|unknown|n\/a|na|-+)$/i.test(raw)) return "";
+
+  // Strip a metric parenthetical from mixed strings like "12 oz (340 g)".
+  const withoutParen = raw
+    .replace(/\s*\(([^)]*(?:\b(?:g|gr|gram|grams|kg|kgs|kilogram|kilograms|ml|l|liter|liters|litre|litres|cl)\b)[^)]*)\)\s*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const cleaned = withoutParen || raw;
+
+  // Convert lone metric weight/volume values.
+  const m = cleaned.match(/^(\d+(?:[.,]\d+)?)\s*(kg|kgs|kilogram|kilograms|g|gr|gram|grams|ml|cl|l|liter|liters|litre|litres)\.?$/i);
+  if (!m) return cleaned;
+
+  const amount = Number(m[1]!.replace(",", "."));
+  if (!Number.isFinite(amount) || amount <= 0) return cleaned;
+  const token = m[2]!.toLowerCase();
+
+  if (token === "kg" || token === "kgs" || token === "kilogram" || token === "kilograms") {
+    const lb = amount * 2.20462;
+    return `${trimUnitNumber(lb)} lb`;
+  }
+
+  if (token === "g" || token === "gr" || token === "gram" || token === "grams") {
+    const oz = amount / 28.3495;
+    if (oz >= 16) return `${trimUnitNumber(oz / 16)} lb`;
+    return `${trimUnitNumber(oz)} oz`;
+  }
+
+  if (token === "ml") {
+    const floz = amount / 29.5735;
+    return `${trimUnitNumber(floz)} fl oz`;
+  }
+
+  if (token === "cl") {
+    const floz = (amount * 10) / 29.5735;
+    return `${trimUnitNumber(floz)} fl oz`;
+  }
+
+  if (token === "l" || token === "liter" || token === "liters" || token === "litre" || token === "litres") {
+    const floz = (amount * 1000) / 29.5735;
+    return `${trimUnitNumber(floz)} fl oz`;
+  }
+
+  return cleaned;
+}
+
 /**
  * Detects the common "count typed into the unit" mistake, e.g. "6ea" / "12 buns"
  * / "2 cups" (quantity 1, unit "6ea"). Returns the suggested split so the UI can
@@ -211,16 +273,17 @@ export function fromOunces(ounces: number, targetUnit: string | null): number | 
 
 /**
  * Pill texts for an inventory quantity: quantity text and unit text.
- * Metric weights convert to imperial (g -> OZ, kg -> LB); pack-size units
- * ("500 g") convert inside the unit text.
+ * Metric/gram units are normalized for display (no DB change).
  */
 export function displayQtyUnit(
   quantity: number,
   unit: string | null,
 ): { qtyText: string; unitText: string | null } {
   if (!unit) return { qtyText: trimDecimal(quantity), unitText: null };
-  const normalized = unit.trim().toLowerCase();
+  const cleaned = normalizeUnitText(unit);
+  if (!cleaned) return { qtyText: trimDecimal(quantity), unitText: null };
 
+  const normalized = cleaned.trim().toLowerCase();
   const bare = WEIGHT_TO_IMPERIAL[normalized];
   if (bare) {
     return {
@@ -240,7 +303,7 @@ export function displayQtyUnit(
     };
   }
 
-  return { qtyText: trimDecimal(quantity), unitText: unit.trim().toUpperCase() };
+  return { qtyText: trimDecimal(quantity), unitText: cleaned.trim().toUpperCase() };
 }
 
 /**

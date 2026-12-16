@@ -33,7 +33,7 @@ import {
 import { formatExpiry, parseDate } from "@/lib/expiry";
 import { formatFreezerQuality } from "@/lib/freezer";
 import { toBatchSnapshot } from "@/lib/batches";
-import { formatPackageInfo, isFixedSizeUnit, packUnitLabel, suggestQtyUnitFix } from "@/lib/stock";
+import { formatPackageInfo, isFixedSizeUnit, normalizeUnitText, packUnitLabel, suggestQtyUnitFix } from "@/lib/stock";
 import { cn } from "@/lib/utils";
 import type { InventoryEntry, InventoryWithItem, ItemRow, Location } from "@/lib/types";
 
@@ -89,24 +89,20 @@ export function BatchDialog({
           pieceNoun: packUnitLabel(item),
         };
 
+  const [quantity, setQuantity] = useState(editing ? String(editing.quantity) : "1");
   const [entries, setEntries] = useState<ExpirationEntryValue[]>(() => [
     newExpirationEntry(
       editing?.expiration_date ?? null,
-      editing ? String(editing.quantity) : "",
+      editing ? String(editing.quantity) : "1",
       editing?.expiration_month_only ?? false,
     ),
   ]);
   const [location, setLocation] = useState<Location>(editing?.location ?? "pantry");
-  const [unit, setUnit] = useState(editing?.unit ?? item.unit ?? "");
+  const [unit, setUnit] = useState(normalizeUnitText(editing?.unit ?? item.unit ?? ""));
   const [packageQty, setPackageQty] = useState(
     editing?.package_quantity != null ? String(editing.package_quantity) : "",
   );
   const [packageUnit, setPackageUnit] = useState(editing?.package_unit ?? "");
-  const [trackBy, setTrackBy] = useState<"count" | "weight">(() => {
-    const u = (editing?.unit ?? item.unit ?? "").trim().toLowerCase();
-    if (["lb", "lbs", "oz", "ounce", "ounces", "g", "gram", "grams", "kg"].includes(u)) return "weight";
-    return "count";
-  });
   // Editing touches one batch; the freezer flow hands off per batch too.
   const single = Boolean(editing) || location === "freezer";
   const [busy, setBusy] = useState(false);
@@ -114,7 +110,6 @@ export function BatchDialog({
   const [freezeRow, setFreezeRow] = useState<InventoryEntry | null>(null);
 
   const freezerBatch = wasFrozen ? editing : null;
-  const unitFix = suggestQtyUnitFix(unit);
   const fixedSize = isFixedSizeUnit(unit);
   const pkgInfo = formatPackageInfo(
     packageQty.trim() === "" ? null : Number(packageQty),
@@ -128,18 +123,39 @@ export function BatchDialog({
   }
 
   async function confirm() {
-    const batches = entriesToBatches(single ? entries.slice(0, 1) : entries);
-    if (batches.length === 0) {
-      toast.error("Enter a quantity");
-      return;
+    const unitFixOnSave = suggestQtyUnitFix(unit);
+    const effectiveQty = unitFixOnSave
+      ? (Number.isFinite(Number(quantity)) && Number(quantity) > 0 ? Number(quantity) : 1) * unitFixOnSave.quantity
+      : Number(quantity);
+    const effectiveUnit = unitFixOnSave ? unitFixOnSave.unit : unit;
+    if (unitFixOnSave) {
+      setQuantity(String(effectiveQty));
+      setUnit(effectiveUnit);
+    }
+
+    let batches: { quantity: number; expirationDate: string | null; expirationMonthOnly: boolean }[];
+    if (single || entries.length <= 1) {
+      if (!Number.isFinite(effectiveQty) || effectiveQty <= 0) {
+        toast.error("Enter a quantity");
+        return;
+      }
+      const e = entries[0];
+      batches = [{ quantity: effectiveQty, expirationDate: e?.date ?? null, expirationMonthOnly: e?.monthOnly === true }];
+    } else {
+      batches = entriesToBatches(entries);
+      if (batches.length === 0) {
+        toast.error("Enter a quantity for at least one date");
+        return;
+      }
     }
     setBusy(true);
 
     const wantsFreezer = location === "freezer" && !wasFrozen;
-    const unitValue = unit.trim() || null;
+    const unitValue = effectiveUnit.trim() || null;
+    const fixedSizeForSave = isFixedSizeUnit(effectiveUnit);
     const packageQuantityValue =
-      !fixedSize && packageQty.trim() !== "" ? Number(packageQty) : null;
-    const packageUnitValue = !fixedSize ? (packageUnit.trim() || null) : null;
+      !fixedSizeForSave && packageQty.trim() !== "" ? Number(packageQty) : null;
+    const packageUnitValue = !fixedSizeForSave ? (packageUnit.trim() || null) : null;
     if (packageQuantityValue != null && (!Number.isFinite(packageQuantityValue) || packageQuantityValue < 0)) {
       toast.error("Package amount must be a number");
       setBusy(false);
@@ -253,10 +269,94 @@ export function BatchDialog({
           </DialogHeader>
 
           <div className="space-y-3">
+            <div className="space-y-2">
+              <Label>How much do you have?</Label>
+              <div className="grid grid-cols-[1fr_2fr] gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="batch-qty" className="text-xs text-muted-foreground">Quantity</Label>
+                  <Input
+                    id="batch-qty"
+                    type="number"
+                    min={0}
+                    step="any"
+                    inputMode="decimal"
+                    value={quantity}
+                    onChange={(event) => setQuantity(event.target.value)}
+                    onBlur={() => {
+                      const fix = suggestQtyUnitFix(unit);
+                      if (!fix) return;
+                      const base = Number(quantity);
+                      const multiplier = Number.isFinite(base) && base > 0 ? base : 1;
+                      setQuantity(String(multiplier * fix.quantity));
+                      setUnit(fix.unit);
+                    }}
+                    className="h-11 text-center text-2xl font-extrabold"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="batch-unit" className="text-xs text-muted-foreground">Unit</Label>
+                  <Input
+                    id="batch-unit"
+                    value={unit}
+                    onChange={(event) => setUnit(event.target.value)}
+                    onBlur={() => {
+                      const fix = suggestQtyUnitFix(unit);
+                      if (!fix) return;
+                      const base = Number(quantity);
+                      const multiplier = Number.isFinite(base) && base > 0 ? base : 1;
+                      setQuantity(String(multiplier * fix.quantity));
+                      setUnit(fix.unit);
+                    }}
+                    placeholder="ea, 16 oz can, 6 oz tub…"
+                    className="h-11"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Package size/weight (optional)</Label>
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  inputMode="decimal"
+                  value={packageQty}
+                  onChange={(event) => setPackageQty(event.target.value)}
+                  placeholder="5"
+                  aria-label="Package amount"
+                />
+                <Input
+                  value={packageUnit}
+                  onChange={(event) => setPackageUnit(event.target.value)}
+                  placeholder="lb"
+                  aria-label="Package unit"
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                For your reference only. Recipe math uses Quantity + Unit above.
+                {pkgInfo ? ` Will show as “${pkgInfo}”.` : ""}
+              </p>
+            </div>
+
             <ExpirationEntries
+              label="Expiration Date"
               entries={single ? entries.slice(0, 1) : entries}
-              onChange={setEntries}
+              onChange={(next) => {
+                if (entries.length === 1 && next.length > 1) {
+                  const top = quantity.trim() || "1";
+                  setEntries(
+                    next.map((entry, index) =>
+                      index === 0 && (!entry.quantity || entry.quantity === "1")
+                        ? { ...entry, quantity: top }
+                        : entry,
+                    ),
+                  );
+                  return;
+                }
+                setEntries(next);
+              }}
               single={single}
+              hideQtyWhenSingle
+              showTotal={!single && entries.length > 1}
               qtyScale={qtyScale}
               labelInfo={
                 freezerBatch
@@ -264,104 +364,6 @@ export function BatchDialog({
                   : undefined
               }
             />
-
-            <div className="space-y-2">
-              <Label>Track by</Label>
-              <div className="grid grid-cols-2 gap-2">
-                {(["count", "weight"] as const).map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => {
-                      setTrackBy(option);
-                      const normalized = unit.trim().toLowerCase().replace(/\.$/, "");
-                      const weightUnits = new Set(["oz", "ounce", "ounces", "lb", "lbs", "pound", "pounds", "g", "gr", "gram", "grams", "kg", "kgs"]);
-                      const countUnits = new Set(["ea", "each", "ct", "count", "piece", "pieces", "pc", "pcs", "item", "items"]);
-                      const isWeight = weightUnits.has(normalized) || /^(\d+(?:\.\d+)?)\s*(oz|ounce|ounces|lb|lbs|pound|pounds|g|gr|gram|grams|kg|kgs|fl\s*oz|ml|l)\.?$/.test(normalized);
-                      const isCount = countUnits.has(normalized);
-                      if (option === "count") {
-                        if (!normalized || isWeight) setUnit("ea");
-                      } else {
-                        if (!normalized || isCount) setUnit("lb");
-                      }
-                    }}
-                    className={cn(
-                      "rounded-md border px-3 py-2 text-sm font-semibold transition-colors",
-                      trackBy === option
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "bg-background text-muted-foreground hover:bg-accent",
-                    )}
-                  >
-                    {option === "count" ? "Count" : "Weight"}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="batch-unit">{trackBy === "weight" ? "Unit (for recipe math)" : "Unit (for recipe math)"}</Label>
-              <Input
-                id="batch-unit"
-                value={unit}
-                onChange={(event) => setUnit(event.target.value)}
-                placeholder={trackBy === "count" ? "ea, bunch, bag…" : "lb, oz, kg…"}
-              />
-              <p className="text-xs text-muted-foreground">
-                {trackBy === "weight"
-                  ? "What kind (lb, oz…). Put the number in Quantity, not here."
-                  : "What kind (ea, bunch, eggs…). Put the number in Quantity, not here."}
-              </p>
-              {unitFix ? (
-                <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-800 dark:text-amber-200">
-                  <span>
-                    Looks like <span className="font-semibold">{unitFix.quantity} {unitFix.unit}</span> — move {unitFix.quantity} to Quantity?
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 shrink-0 px-2 text-xs"
-                    onClick={() => {
-                      setEntries((current) => {
-                        if (current.length === 0) return current;
-                        const [first, ...rest] = current;
-                        return [{ ...first, quantity: String(unitFix.quantity) }, ...rest];
-                      });
-                      setUnit(unitFix.unit);
-                    }}
-                  >
-                    Fix
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-
-            {!fixedSize ? (
-              <div className="space-y-2">
-                <Label>
-                  {trackBy === "weight" ? "Approximate count (optional)" : "Package size/weight (optional)"}
-                </Label>
-                <div className="grid grid-cols-2 gap-2">
-                  <Input
-                    inputMode="decimal"
-                    value={packageQty}
-                    onChange={(event) => setPackageQty(event.target.value)}
-                    placeholder={trackBy === "weight" ? "12" : "5"}
-                    aria-label="Package amount"
-                  />
-                  <Input
-                    value={packageUnit}
-                    onChange={(event) => setPackageUnit(event.target.value)}
-                    placeholder={trackBy === "weight" ? "ea" : "lb"}
-                    aria-label="Package unit"
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  For your reference only. Recipe math uses Quantity + Unit above.
-                  {pkgInfo ? ` Will show as “${pkgInfo}”.` : ""}
-                </p>
-              </div>
-            ) : null}
 
             <div className="space-y-2">
               <Label>Location</Label>

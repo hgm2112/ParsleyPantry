@@ -58,7 +58,7 @@ import {
   pickFefoBatch,
   toBatchSnapshot,
 } from "@/lib/batches";
-import { displayQtyUnit, formatPackageInfo, packHintText, packUnitLabel } from "@/lib/stock";
+import { displayQtyUnit, formatPackageInfo, normalizeUnitText, packHintText, packUnitLabel } from "@/lib/stock";
 import type { InventoryEntry, ItemRow, SubcategoryRow } from "@/lib/types";
 
 export function InventoryDetail({
@@ -85,7 +85,7 @@ export function InventoryDetail({
   const [editingRename, setEditingRename] = useState(false);
   const [renameDraft, setRenameDraft] = useState(canonicalItem?.name ?? "");
   const renameBusyRef = useRef(false);
-  const [unit, setUnit] = useState(initialItem.unit ?? "");
+  const [unit, setUnit] = useState(normalizeUnitText(initialItem.unit ?? ""));
   const [packSize, setPackSize] = useState(
     initialItem.pack_size != null && initialItem.pack_size > 1
       ? String(initialItem.pack_size)

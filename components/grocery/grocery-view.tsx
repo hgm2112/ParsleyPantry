@@ -28,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { normalizeUnitText } from "@/lib/stock";
 import { useFullscreen, useToggleFullscreen } from "@/lib/fullscreen";
 import {
   adoptCategoryAisles,
@@ -876,9 +877,7 @@ What I'd buy or wait on
           ) : null}
           <span className="min-w-0 flex-1 truncate">
             {entry.name}
-            {entry.unit ? (
-              <span className="text-muted-foreground"> · {entry.unit}</span>
-            ) : null}
+            {normalizeUnitText(entry.unit) ? <span className="text-muted-foreground"> · {normalizeUnitText(entry.unit)}</span> : null}
           </span>
           {stockByItem.get(rootOf(entry.id)) ? (
             <span className="shrink-0 text-xs text-muted-foreground">
@@ -1289,7 +1288,7 @@ What I'd buy or wait on
                           </button>
                           <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
                             {item.quantity}
-                            {item.unit ? ` · ${item.unit}` : ""}
+                            {normalizeUnitText(item.unit) ? ` · ${normalizeUnitText(item.unit)}` : ""}
                           </span>
                           <Button
                             variant="ghost"

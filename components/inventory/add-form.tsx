@@ -15,14 +15,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+
 import { ScanSheet } from "@/components/scan-sheet";
 import {
   ExpirationEntries,
@@ -53,7 +46,7 @@ import {
   foodTypeByKey,
   guessFreezerFoodType,
 } from "@/lib/freezer";
-import { formatPackageInfo, isFixedSizeUnit, suggestQtyUnitFix } from "@/lib/stock";
+import { formatPackageInfo, isFixedSizeUnit, normalizeUnitText, suggestQtyUnitFix } from "@/lib/stock";
 import { cn } from "@/lib/utils";
 import type { ItemRow, Location, SubcategoryRow } from "@/lib/types";
 
@@ -98,13 +91,13 @@ export function AddForm({
   const [selectedItem, setSelectedItem] = useState<ItemRow | null>(null);
   const [name, setName] = useState("");
   const [matches, setMatches] = useState<ItemRow[]>([]);
+  const [quantity, setQuantity] = useState("1");
   const [entries, setEntries] = useState<ExpirationEntryValue[]>(() => [
     newExpirationEntry(null, "1"),
   ]);
   const [unit, setUnit] = useState("");
   const [packageQty, setPackageQty] = useState("");
   const [packageUnit, setPackageUnit] = useState("");
-  const [trackBy, setTrackBy] = useState<"count" | "weight">("count");
   const [packSize, setPackSize] = useState("");
   const [packUnit, setPackUnit] = useState("");
   const [location, setLocation] = useState<Location>(defaultLocation);
@@ -139,8 +132,6 @@ export function AddForm({
     Number.isFinite(parsedPackSize) &&
     parsedPackSize >= 2 &&
     packSize.trim() !== "";
-  const unitFix = suggestQtyUnitFix(unit);
-  const fixedSizeUnit = isFixedSizeUnit(unit);
   const packageInfoPreview = formatPackageInfo(
     packageQty.trim() === "" ? null : Number(packageQty),
     packageUnit,
@@ -172,6 +163,7 @@ export function AddForm({
     setCanonicalName("");
     canonicalTouchedRef.current = false;
     nameDirtyRef.current = false;
+    setQuantity("1");
     setEntries([newExpirationEntry(null, "1")]);
     setPackageQty("");
     setPackageUnit("");
@@ -364,7 +356,7 @@ export function AddForm({
         setOff(product);
         // Only fill fields the household item does not already preserve.
         if (!item.unit && product.quantity && !unitDirtyRef.current) {
-          setUnit(product.quantity);
+          setUnit(normalizeUnitText(product.quantity));
         }
       }
       toast.success(`Found ${item.name}`);
@@ -376,7 +368,7 @@ export function AddForm({
       canonicalTouchedRef.current = false;
       if (!nameDirtyRef.current && product.name) setName(product.name);
       if (product.quantity && !unitDirtyRef.current) {
-        setUnit(product.quantity);
+        setUnit(normalizeUnitText(product.quantity));
       }
       toast.success(`Product found: ${product.name ?? clean}`);
       return;
@@ -411,6 +403,18 @@ export function AddForm({
     }, 250);
   }
 
+  function applySmartMultiply(source: string = unit, baseQty: string = quantity) {
+    const fix = suggestQtyUnitFix(source);
+    if (!fix) return null;
+    const base = Number(baseQty);
+    const multiplier = Number.isFinite(base) && base > 0 ? base : 1;
+    const nextQuantity = String(multiplier * fix.quantity);
+    setQuantity(nextQuantity);
+    setUnit(fix.unit);
+    unitDirtyRef.current = true;
+    return { quantity: nextQuantity, unit: fix.unit };
+  }
+
   async function saveCurrent(mode: "navigate" | "scan-again" | "stay" = "stay") {
     // Ref guard: a double click / double Enter can fire before the disabled
     // button re-renders, and one submit must mean one addition.
@@ -424,12 +428,31 @@ export function AddForm({
       toast.error(`Barcode belongs to ${barcodeConflictName} — clear it to add a new item.`);
       return;
     }
-    const batches = entriesToBatches(entries);
+    const unitFixOnSave = suggestQtyUnitFix(unit);
+    const effectiveQty = unitFixOnSave
+      ? (Number.isFinite(Number(quantity)) && Number(quantity) > 0 ? Number(quantity) : 1) * unitFixOnSave.quantity
+      : Number(quantity);
+    const effectiveUnit = unitFixOnSave ? unitFixOnSave.unit : unit;
+    if (unitFixOnSave) {
+      setQuantity(String(effectiveQty));
+      setUnit(effectiveUnit);
+    }
+
+    if (entries.length <= 1) {
+      if (!Number.isFinite(effectiveQty) || effectiveQty <= 0) {
+        toast.error("Enter a quantity");
+        return;
+      }
+    }
+    const batches =
+      entries.length <= 1
+        ? [{ quantity: effectiveQty, expirationDate: entries[0]?.date ?? null, expirationMonthOnly: entries[0]?.monthOnly === true }]
+        : entriesToBatches(entries);
     if (batches.length === 0) {
       toast.error("Enter a quantity for at least one date");
       return;
     }
-    const fixedSize = isFixedSizeUnit(unit);
+    const fixedSize = isFixedSizeUnit(effectiveUnit);
     const packageQuantityValue =
       !fixedSize && packageQty.trim() !== "" ? Number(packageQty) : null;
     const packageUnitValue = !fixedSize ? (packageUnit.trim() || null) : null;
@@ -449,7 +472,7 @@ export function AddForm({
         subcategoryId: subcategoryId || null,
         location,
         batches,
-        unit: unit.trim() || null,
+        unit: effectiveUnit.trim() || null,
         packageQuantity: packageQuantityValue,
         packageUnit: packageUnitValue,
         packSize: packActive ? parsedPackSize : null,
@@ -483,11 +506,11 @@ export function AddForm({
     setSelectedItem(null);
     setName("");
     setMatches([]);
+    setQuantity("1");
     setEntries([newExpirationEntry(null, "1")]);
     setUnit("");
     setPackageQty("");
     setPackageUnit("");
-    setTrackBy("count");
     setPackSize("");
     setPackUnit("");
     setSubcategoryId("");
@@ -547,71 +570,42 @@ export function AddForm({
           }}
           className="space-y-4"
         >
-        <div className="space-y-2">
-          <Label htmlFor="name">Name</Label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id="name"
-              placeholder={selectedItem ? selectedItem.name : "Milk, black beans…"}
-              className="pl-8"
-              value={name}
-              onChange={(event) => onNameChange(event.target.value)}
-              autoComplete="off"
-            />
-            {matches.length > 0 ? (
-              <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-md border bg-popover shadow-md">
-                {matches.slice(0, 8).map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-accent"
-                      onClick={() => applyItem(item)}
-                    >
-                      <span>{item.name}</span>
-                      {item.barcode ? (
-                        <span className="text-xs text-muted-foreground tabular-nums">
-                          {item.barcode}
-                        </span>
-                      ) : null}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        </div>
-
-        {!selectedItem ? (
-          <div className="space-y-2">
-            <Label htmlFor="canonical">Matches recipes as</Label>
-            <Input
-              id="canonical"
-              list="canonical-options"
-              placeholder={
-                canonicalMatch?.status === "ambiguous"
-                  ? "Pick the generic ingredient"
-                  : "Generic ingredient (e.g. Ground Beef)"
-              }
-              value={canonicalName}
-              onChange={(event) => {
-                canonicalTouchedRef.current = true;
-                setCanonicalName(event.target.value);
-              }}
-              autoComplete="off"
-            />
-            <datalist id="canonical-options">
-              {canonicalOptions.map((candidate) => (
-                <option key={candidate.id} value={candidate.name} />
-              ))}
-            </datalist>
-            {canonicalHint ? (
-              <p className="text-xs text-muted-foreground">{canonicalHint}</p>
-            ) : null}
-          </div>
-        ) : null}
-
         <section className="space-y-3 rounded-xl border bg-background p-4">
+          <div className="space-y-2">
+            <Label htmlFor="name">Name</Label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="name"
+                placeholder={selectedItem ? selectedItem.name : "Milk, black beans…"}
+                className="pl-8"
+                value={name}
+                onChange={(event) => onNameChange(event.target.value)}
+                autoComplete="off"
+              />
+              {matches.length > 0 ? (
+                <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-md border bg-popover shadow-md">
+                  {matches.slice(0, 8).map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-accent"
+                        onClick={() => applyItem(item)}
+                      >
+                        <span>{item.name}</span>
+                        {item.barcode ? (
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {item.barcode}
+                          </span>
+                        ) : null}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </div>
+
           <div className="space-y-2">
             <Label htmlFor="barcode">Barcode</Label>
             <div className="flex gap-2">
@@ -654,6 +648,37 @@ export function AddForm({
             ) : null}
           </div>
 
+          {!selectedItem ? (
+            <div className="space-y-2">
+              <Label htmlFor="canonical">Matches recipes as</Label>
+              <Input
+                id="canonical"
+                list="canonical-options"
+                placeholder={
+                  canonicalMatch?.status === "ambiguous"
+                    ? "Pick the generic ingredient"
+                    : "Generic ingredient (e.g. Ground Beef)"
+                }
+                value={canonicalName}
+                onChange={(event) => {
+                  canonicalTouchedRef.current = true;
+                  setCanonicalName(event.target.value);
+                }}
+                autoComplete="off"
+              />
+              <datalist id="canonical-options">
+                {canonicalOptions.map((candidate) => (
+                  <option key={candidate.id} value={candidate.name} />
+                ))}
+              </datalist>
+              {canonicalHint ? (
+                <p className="text-xs text-muted-foreground">{canonicalHint}</p>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+
+        <section className="space-y-3 rounded-xl border bg-background p-4">
           <div className="space-y-2">
             <Label>Location</Label>
             <LocationPicker value={location} onChange={setLocation} />
@@ -666,222 +691,101 @@ export function AddForm({
             onChange={setFreeze}
           />
 
-          <ExpirationEntries
-            entries={entries}
-            onChange={setEntries}
-            qtyScale={
-              packActive
-                ? {
-                    noun: "pack",
-                    piecesPerUnit: parsedPackSize,
-                    pieceNoun: packUnit.trim() || "pieces",
-                  }
-                : selectedItem?.pack_size != null && selectedItem.pack_size > 1
-                ? {
-                    noun: "pack",
-                    piecesPerUnit: selectedItem.pack_size,
-                    pieceNoun: selectedItem.pack_unit?.trim() || "pieces",
-                  }
-                : undefined
-            }
-          />
-        </section>
-
-        <section className="space-y-3 rounded-xl border bg-background p-4">
-          <div className="space-y-2">
-            <Label>Track by</Label>
-            <div className="grid grid-cols-2 gap-2">
-              {(["count", "weight"] as const).map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => {
-                    setTrackBy(option);
-                    const normalized = unit.trim().toLowerCase().replace(/\.$/, "");
-                    const weightUnits = new Set(["oz", "ounce", "ounces", "lb", "lbs", "pound", "pounds", "g", "gr", "gram", "grams", "kg", "kgs"]);
-                    const countUnits = new Set(["ea", "each", "ct", "count", "piece", "pieces", "pc", "pcs", "item", "items"]);
-                    const isWeight = weightUnits.has(normalized) || /^(\d+(?:\.\d+)?)\s*(oz|ounce|ounces|lb|lbs|pound|pounds|g|gr|gram|grams|kg|kgs|fl\s*oz|ml|l)\.?$/.test(normalized);
-                    const isCount = countUnits.has(normalized);
-                    if (option === "count") {
-                      if (!normalized || isWeight) {
-                        setUnit("ea");
-                        unitDirtyRef.current = true;
-                      }
-                    } else {
-                      if (!normalized || isCount) {
-                        setUnit("lb");
-                        unitDirtyRef.current = true;
-                      }
-                    }
-                  }}
-                  className={cn(
-                    "rounded-md border px-3 py-2 text-sm font-semibold transition-colors",
-                    trackBy === option
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "bg-background text-muted-foreground hover:bg-accent",
-                  )}
-                >
-                  {option === "count" ? "Count" : "Weight"}
-                </button>
-              ))}
+          <div className="border-t pt-3">
+            <div className="space-y-1">
+              <p className="text-sm font-semibold">How much do you have?</p>
+              <p className="text-xs text-muted-foreground">
+                Enter the number of packages, and what each package contains (e.g., 2 boxes, 16 oz can).
+              </p>
             </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="unit">Unit (for recipe math)</Label>
-            <Input
-              id="unit"
-              placeholder={trackBy === "count" ? "ea, bunch, bag…" : "lb, oz, kg…"}
-              value={unit}
-              onChange={(event) => {
-                  setUnit(event.target.value);
-                  unitDirtyRef.current = true;
-                }}
-            />
-            <p className="text-xs text-muted-foreground">
-              {trackBy === "weight"
-                ? "What kind (lb, oz…). Put the number in Quantity, not here."
-                : "What kind (ea, bunch, eggs…). Put the number in Quantity, not here."}
-            </p>
-            {unitFix ? (
-              <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-800 dark:text-amber-200">
-                <span>
-                  Looks like <span className="font-semibold">{unitFix.quantity} {unitFix.unit}</span> — move {unitFix.quantity} to Quantity?
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 shrink-0 px-2 text-xs"
-                  onClick={() => {
-                    setEntries((current) => {
-                      if (current.length === 0) return current;
-                      const [first, ...rest] = current;
-                      return [{ ...first, quantity: String(unitFix.quantity) }, ...rest];
-                    });
-                    setUnit(unitFix.unit);
+            <div className={cn("mt-3 grid gap-3", entries.length > 1 ? "grid-cols-1" : "grid-cols-[1fr_2fr]")}>
+              {entries.length <= 1 ? (
+                <div className="space-y-2">
+                  <Label htmlFor="quantity">Quantity</Label>
+                  <Input
+                    id="quantity"
+                    type="number"
+                    min={0}
+                    step="any"
+                    inputMode="decimal"
+                    value={quantity}
+                    onChange={(event) => setQuantity(event.target.value)}
+                    onBlur={() => {
+                      if (suggestQtyUnitFix(unit)) applySmartMultiply();
+                    }}
+                    className="h-11 text-center text-2xl font-extrabold"
+                  />
+                </div>
+              ) : null}
+              <div className="space-y-2">
+                <Label htmlFor="unit">Unit</Label>
+                <Input
+                  id="unit"
+                  placeholder="ea, 16 oz can, 6 oz tub…"
+                  value={unit}
+                  onChange={(event) => {
+                    setUnit(event.target.value);
                     unitDirtyRef.current = true;
                   }}
-                >
-                  Fix
-                </Button>
+                  onBlur={() => {
+                    applySmartMultiply();
+                  }}
+                  className="h-11"
+                />
               </div>
+            </div>
+            {entries.length > 1 ? (
+              <p className="mt-2 text-xs text-muted-foreground">Set the quantity for each date below.</p>
             ) : null}
           </div>
 
-          {!fixedSizeUnit ? (
-            <div className="space-y-2">
-              <Label>{trackBy === "weight" ? "Approximate count (optional)" : "Package size/weight (optional)"}</Label>
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  inputMode="decimal"
-                  value={packageQty}
-                  onChange={(event) => setPackageQty(event.target.value)}
-                  placeholder={trackBy === "weight" ? "12" : "5"}
-                  aria-label="Package amount"
-                />
-                <Input
-                  value={packageUnit}
-                  onChange={(event) => setPackageUnit(event.target.value)}
-                  placeholder={trackBy === "weight" ? "ea" : "lb"}
-                  aria-label="Package unit"
-                />
-              </div>
-              <p className="text-xs text-muted-foreground">
-                For your reference only. Recipe math uses Quantity + Unit above.
-                {packageInfoPreview ? ` Will show as “${packageInfoPreview}”.` : ""}
-              </p>
+          <div className="space-y-2 border-t pt-3">
+            <Label>Package size/weight (optional)</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                inputMode="decimal"
+                value={packageQty}
+                onChange={(event) => setPackageQty(event.target.value)}
+                placeholder="5"
+                aria-label="Package amount"
+              />
+              <Input
+                value={packageUnit}
+                onChange={(event) => setPackageUnit(event.target.value)}
+                placeholder="lb"
+                aria-label="Package unit"
+              />
             </div>
-          ) : null}
+            <p className="text-xs text-muted-foreground">
+              For your reference only. Recipe math uses Quantity + Unit above.
+              {packageInfoPreview ? ` Will show as “${packageInfoPreview}”.` : ""}
+            </p>
+          </div>
         </section>
 
         <section className="space-y-3 rounded-xl border bg-background p-4">
-          <div className="space-y-1">
-            <p className="text-sm font-semibold">Rules for this item</p>
-            <p className="text-xs text-muted-foreground">
-              These settings apply to this item overall, not just one batch.
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <Label>Sub-category</Label>
-            <Select
-              value={subcategoryId || "__none"}
-              items={[
-                { value: "__none", label: "None" },
-                ...subcategories.map((subcategory) => ({
-                  value: subcategory.id,
-                  label: subcategory.name,
-                })),
-              ]}
-              onValueChange={(value) =>
-                setSubcategoryId(value && value !== "__none" ? value : "")
+          <ExpirationEntries
+            label="Expiration Date"
+            entries={entries}
+            onChange={(next) => {
+              // A-mode: when going from 1 date to multiple, seed the first row
+              // with the top-level quantity so per-date quantities make sense.
+              if (entries.length === 1 && next.length > 1) {
+                const top = quantity.trim() || "1";
+                setEntries(
+                  next.map((entry, index) =>
+                    index === 0 && (!entry.quantity || entry.quantity === "1")
+                      ? { ...entry, quantity: top }
+                      : entry,
+                  ),
+                );
+                return;
               }
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="None" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none">None</SelectItem>
-                {subcategories.map((subcategory) => (
-                  <SelectItem key={subcategory.id} value={subcategory.id}>
-                    {subcategory.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="pack">Pieces per pack</Label>
-            <div className="grid grid-cols-[1fr_1.4fr] gap-2">
-              <Input
-                id="pack"
-                type="number"
-                min={2}
-                step={1}
-                inputMode="numeric"
-                placeholder="12"
-                value={packSize}
-                onChange={(event) => {
-                  setPackSize(event.target.value);
-                  packDirtyRef.current = true;
-                }}
-              />
-              <Input
-                id="pack-unit"
-                placeholder="eggs, packets…"
-                value={packUnit}
-                onChange={(event) => setPackUnit(event.target.value)}
-                aria-label="Piece name"
-              />
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {packActive
-                ? `1 pack = ${parsedPackSize} ${packUnit.trim() || "pieces"} — stock and low threshold count in pieces.`
-                : "Only for items sold in same-size packs, like 12 eggs per carton. Leave blank for variable items like produce."}
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="threshold">Running low at or below</Label>
-            <Input
-              id="threshold"
-              type="number"
-              min={0}
-              step="any"
-              placeholder="e.g. 1"
-              value={lowThreshold}
-              onChange={(event) => setLowThreshold(event.target.value)}
-            />
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={autoRestock}
-                onCheckedChange={(checked) => setAutoRestock(checked === true)}
-              />
-              Auto-add to grocery list when it gets low
-            </label>
-          </div>
+              setEntries(next);
+            }}
+            hideQtyWhenSingle
+            showTotal={entries.length > 1}
+          />
         </section>
 
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -892,16 +796,17 @@ export function AddForm({
             onClick={() => void saveCurrent("navigate")}
           >
             {busy ? <Loader2 className="animate-spin" /> : <Plus />}
-            + Add to Inventory
+            Add to Inventory
           </Button>
           <Button
             type="button"
+            variant="outline"
             className="h-12 flex-1 sm:h-10"
             disabled={busy || !!barcodeConflictName}
             onClick={() => void saveCurrent("scan-again")}
           >
             {busy ? <Loader2 className="animate-spin" /> : <Plus />}
-            + Add to Inventory & Scan Again
+            Add &amp; Scan Again
           </Button>
           {onCancel ? (
             <Button

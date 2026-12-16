@@ -474,6 +474,9 @@ export function ExpirationEntries({
   disabled = false,
   qtyScale,
   labelInfo,
+  label = "Expiration",
+  hideQtyWhenSingle = false,
+  showTotal = true,
 }: {
   entries: ExpirationEntryValue[];
   onChange: (entries: ExpirationEntryValue[]) => void;
@@ -483,6 +486,11 @@ export function ExpirationEntries({
   qtyScale?: QtyScale;
   /** Optional info popover shown next to the Expiration label. */
   labelInfo?: string;
+  label?: string;
+  /** Hide the per-row quantity input when there is only one date row. */
+  hideQtyWhenSingle?: boolean;
+  /** Show the "Total Quantity" summary line. */
+  showTotal?: boolean;
 }) {
   const total = entries.reduce((sum, entry) => {
     const value = Number(entry.quantity);
@@ -504,11 +512,13 @@ export function ExpirationEntries({
     );
   }
 
+  const showQty = !(hideQtyWhenSingle && entries.length === 1);
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Label>Expiration</Label>
+          <Label>{label}</Label>
           {labelInfo ? (
             <Popover>
               <PopoverTrigger
@@ -528,7 +538,7 @@ export function ExpirationEntries({
             </Popover>
           ) : null}
         </div>
-        {!single ? (
+        {!single && showQty ? (
           <span className="text-xs text-muted-foreground">
             {qtyScale ? `${qtyScale.noun}s for each date` : "Quantity for each date"}
           </span>
@@ -538,18 +548,20 @@ export function ExpirationEntries({
       {entries.map((entry) => (
         <div key={entry.id} className="space-y-2 rounded-lg border bg-muted/20 p-2.5">
           <div className="flex items-center gap-2">
-            <Input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="any"
-              placeholder={qtyScale ? `Qty (${qtyScale.noun}s)` : "Qty"}
-              aria-label="Quantity for this date"
-              value={entry.quantity}
-              onChange={(event) => update(entry.id, { quantity: event.target.value })}
-              disabled={disabled}
-              className="h-11 w-24 shrink-0 text-center text-2xl font-extrabold"
-            />
+            {showQty ? (
+              <Input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                placeholder={qtyScale ? `Qty (${qtyScale.noun}s)` : "Qty"}
+                aria-label="Quantity for this date"
+                value={entry.quantity}
+                onChange={(event) => update(entry.id, { quantity: event.target.value })}
+                disabled={disabled}
+                className="h-11 w-24 shrink-0 text-center text-2xl font-extrabold"
+              />
+            ) : null}
             <DateSelect
               key={`${entry.id}:${entry.bump ?? 0}`}
               value={entry.date}
@@ -622,7 +634,7 @@ export function ExpirationEntries({
         </Button>
       ) : null}
 
-      {!single ? (
+      {!single && showTotal ? (
         <p className="w-fit rounded-md border bg-muted/40 px-3 py-1.5 text-sm font-semibold tabular-nums">
           Total Quantity: {formatTotal(total)}
           {qtyScale
