@@ -1,6 +1,25 @@
-import { Package, Refrigerator, Snowflake } from "lucide-react";
+import { Package, Snowflake } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Location } from "@/lib/types";
+
+function FridgeIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="3.5" y="1.5" width="9" height="13" rx="1.8" />
+      <line x1="3.5" y1="6" x2="12.5" y2="6" />
+      <line x1="10.2" y1="8.2" x2="10.2" y2="9.8" />
+    </svg>
+  );
+}
 
 const config: Record<
   Location,
@@ -9,23 +28,23 @@ const config: Record<
   pantry: {
     label: "Pantry",
     icon: Package,
-    className: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+    className: "bg-amber-700 text-white dark:bg-amber-700 dark:text-white",
   },
   fridge: {
     label: "Fridge",
-    icon: Refrigerator,
-    className: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
+    icon: FridgeIcon as typeof Package,
+    className: "bg-sky-600 text-white dark:bg-sky-600 dark:text-white",
   },
   freezer: {
     label: "Freezer",
     icon: Snowflake,
-    className: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
+    className: "bg-blue-500 text-white dark:bg-blue-500 dark:text-white",
   },
 };
 
 export function LocationBadge({
   location,
-  showLabel = true,
+  showLabel = false,
   className,
 }: {
   location: Location;
@@ -37,12 +56,15 @@ export function LocationBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold",
+        "inline-flex shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+        showLabel ? "gap-1 px-2 py-0.5" : "h-6 w-6",
         entry.className,
         className,
       )}
+      title={entry.label}
+      aria-label={entry.label}
     >
-      <Icon className="h-3 w-3" />
+      <Icon className="h-4 w-4" />
       {showLabel ? entry.label : null}
     </span>
   );

@@ -323,12 +323,14 @@ export function BatchDialog({
                   onChange={(event) => setPackageQty(event.target.value)}
                   placeholder="5"
                   aria-label="Package amount"
+                  className="h-11"
                 />
                 <Input
                   value={packageUnit}
                   onChange={(event) => setPackageUnit(event.target.value)}
                   placeholder="lb"
                   aria-label="Package unit"
+                  className="h-11"
                 />
               </div>
               <p className="text-xs text-muted-foreground">

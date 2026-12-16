@@ -7,7 +7,7 @@ import {
   CircleAlert,
   Info,
   Minus,
-  MoreHorizontal,
+  MoreVertical,
   Pencil,
   Plus,
   ScanBarcode,
@@ -859,24 +859,22 @@ function InventoryItemCard({
     <li className="rounded-xl border bg-card p-3 shadow-sm transition-colors hover:border-primary/40">
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1">
             <Link
               href={`/inventory/${item.id}`}
               prefetch
-              className="flex min-w-0 items-center hover:text-primary"
+              className="min-w-0 truncate text-sm font-semibold hover:text-primary"
             >
-              <span className="truncate text-sm font-semibold">
-                {item.name}
-              </span>
+              {item.name}
             </Link>
             {canonicalName ? (
               <Popover open={infoOpen} onOpenChange={handleInfoOpenChange}>
                 <PopoverTrigger
                   type="button"
                   aria-label={`Info for ${item.name}`}
-                  className="inline-flex shrink-0 items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="inline-flex shrink-0 items-center rounded-sm text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
-                  <Info className="h-3.5 w-3.5 cursor-pointer" />
+                  <Info className="h-3 w-3" />
                 </PopoverTrigger>
                 <PopoverContent align="start" sideOffset={4} className="max-w-xs">
                   {editingCanonical ? (
@@ -978,43 +976,39 @@ function InventoryItemCard({
           ) : null}
 
           <div className="flex shrink-0 items-center gap-1">
-            <Button
-              variant="outline"
-              size="icon-sm"
-              aria-label={`Add one ${item.name}`}
-              onClick={quickAdd}
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </Button>
-            <span className="min-w-8 text-center text-sm font-extrabold tabular-nums">
-              {displayedQuantity % 1 === 0 ? displayedQuantity : displayedQuantity.toFixed(1)}
-              {packCount(displayedQuantity, item) ? (
-                <span className="text-xs text-muted-foreground ml-0.5">
-                  ({packHintText(displayedQuantity, item)})
-                </span>
-              ) : null}
-            </span>
-            <Button
-              variant="outline"
-              size="icon-sm"
-              aria-label={`Use one ${item.name}`}
-              onClick={() => {
-                const current = qtyOverride ?? quantity;
-                if (current <= 1) setUseLastOpen(true);
-                else quickUse();
-              }}
-            >
-              <Minus className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="ghost" size="icon-sm" aria-label="More actions" />
-              }
-            >
-              <MoreHorizontal className="h-4 w-4" />
-            </DropdownMenuTrigger>
+            <div className="inline-flex h-8 items-center rounded-md border bg-background">
+              <button
+                type="button"
+                aria-label={`Use one ${item.name}`}
+                className="inline-flex h-full w-7 items-center justify-center rounded-l-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                onClick={() => {
+                  const current = qtyOverride ?? quantity;
+                  if (current <= 1) setUseLastOpen(true);
+                  else quickUse();
+                }}
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <span className="min-w-6 text-center text-sm font-extrabold tabular-nums">
+                {displayedQuantity % 1 === 0 ? displayedQuantity : displayedQuantity.toFixed(1)}
+              </span>
+              <button
+                type="button"
+                aria-label={`Add one ${item.name}`}
+                className="inline-flex h-full w-7 items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                onClick={quickAdd}
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="ghost" size="icon-sm" aria-label="More actions" className="text-muted-foreground" />
+                }
+              >
+                <MoreVertical className="h-4 w-4" />
+              </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem
               onClick={() => {
@@ -1065,7 +1059,7 @@ function InventoryItemCard({
           </DropdownMenuContent>
           </DropdownMenu>
           </div>
-
+        </div>
 
         <Link
           href={`/inventory/${item.id}`}
@@ -1086,11 +1080,7 @@ function InventoryItemCard({
             </span>
           ) : null}
           {scopedLocations.map((location) => (
-            <LocationBadge
-              key={location}
-              location={location}
-              className="uppercase"
-            />
+            <LocationBadge key={location} location={location} />
           ))}
           {subcategoryName ? (
             <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold uppercase text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">

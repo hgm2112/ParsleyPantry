@@ -9,8 +9,11 @@ import {
   Loader2,
   Pencil,
   Plus,
+  ScanBarcode,
+  Search,
   ShoppingCart,
   Trash2,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -35,6 +38,7 @@ import { LocationBadge, locationLabel } from "@/components/location-badge";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ConsumeDialog } from "@/components/inventory/consume-dialog";
 import { BatchDialog } from "@/components/inventory/batch-dialog";
+import { ScanSheet } from "@/components/scan-sheet";
 import {
   addInventoryToGrocery,
   deleteInventory,
@@ -110,6 +114,7 @@ export function InventoryDetail({
   const [brand, setBrand] = useState(initialItem.brand ?? "");
   const [lookupResult, setLookupResult] = useState<OffProduct | null>(null);
   const [lookupBusy, setLookupBusy] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
 
   const batches = fefoSort(entries);
   const total = entries.reduce((sum, row) => sum + row.quantity, 0);
@@ -237,8 +242,8 @@ export function InventoryDetail({
     setEditingName(false);
   }
 
-  async function lookupFromBarcode() {
-    const code = barcode.trim();
+  async function lookupFromBarcode(override?: string) {
+    const code = (override ?? barcode).trim();
     if (!code || lookupBusy) return;
     setLookupBusy(true);
     try {
@@ -773,34 +778,51 @@ export function InventoryDetail({
             </Popover>
           </div>
           <div className="flex gap-2">
-            <Input
-              id="barcode"
-              value={barcode}
-              onChange={(event) => {
-                setBarcode(event.target.value);
-                if (lookupResult) setLookupResult(null);
-              }}
-              placeholder="Scan or enter barcode (e.g. 052000133080)"
-              className="font-mono"
-            />
+            <div className="relative flex-1">
+              <Input
+                id="barcode"
+                value={barcode}
+                onChange={(event) => {
+                  setBarcode(event.target.value);
+                  if (lookupResult) setLookupResult(null);
+                }}
+                placeholder="Scan/Enter"
+                className="h-11 pr-9 font-mono"
+              />
+              {barcode ? (
+                <button
+                  type="button"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+                  aria-label="Clear barcode"
+                  onClick={() => {
+                    setBarcode("");
+                    setLookupResult(null);
+                  }}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : null}
+            </div>
             <Button
               type="button"
               variant="outline"
-              size="sm"
-              onClick={() => void lookupFromBarcode()}
-              disabled={!barcode.trim() || lookupBusy}
+              size="icon"
+              className="h-11 w-11 shrink-0"
+              aria-label="Scan barcode"
+              onClick={() => setScanOpen(true)}
             >
-              {lookupBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-              Lookup
+              <ScanBarcode className="h-4 w-4" />
             </Button>
             <Button
               type="button"
               variant="outline"
-              size="sm"
-              onClick={() => setBarcode("")}
-              disabled={!barcode}
+              size="icon"
+              className="h-11 w-11 shrink-0"
+              aria-label="Lookup barcode"
+              onClick={() => void lookupFromBarcode()}
+              disabled={!barcode.trim() || lookupBusy}
             >
-              Clear
+              {lookupBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
             </Button>
           </div>
           {lookupResult ? (
@@ -853,22 +875,24 @@ export function InventoryDetail({
               </PopoverContent>
             </Popover>
           </div>
-          <div className="flex gap-2">
+          <div className="relative">
             <Input
               id="brand"
               value={brand}
               onChange={(event) => setBrand(event.target.value)}
               placeholder="e.g. Cheez-It, Nabisco"
+              className="h-11 pr-9"
             />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setBrand("")}
-              disabled={!brand}
-            >
-              Clear
-            </Button>
+            {brand ? (
+              <button
+                type="button"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+                aria-label="Clear brand"
+                onClick={() => setBrand("")}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -1057,6 +1081,19 @@ export function InventoryDetail({
           }}
         />
       ) : null}
+
+      <ScanSheet
+        open={scanOpen}
+        onOpenChange={setScanOpen}
+        onBarcode={(code) => {
+          setScanOpen(false);
+          setBarcode(code);
+          setLookupResult(null);
+          void lookupFromBarcode(code);
+        }}
+        title="Scan product barcode"
+        description="We'll fill in what we know about the product."
+      />
 
       <ConfirmDialog
         open={deleteOpen}
