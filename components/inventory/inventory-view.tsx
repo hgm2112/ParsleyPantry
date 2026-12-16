@@ -58,6 +58,7 @@ import {
   toBatchSnapshot,
   type ItemGroup,
 } from "@/lib/batches";
+import { daysUntil } from "@/lib/expiry";
 import { displayQtyUnit, packCount, packHintText, stockPoolKey } from "@/lib/stock";
 import { cn } from "@/lib/utils";
 import type { InventoryEntry, Location, SubcategoryRow } from "@/lib/types";
@@ -86,6 +87,7 @@ export function InventoryView({
   holdsByItem,
   canonicalNames,
   onGroceryIds,
+  initialFilter = null,
 }: {
   rows: InventoryEntry[];
   subcategories: SubcategoryRow[];
@@ -94,14 +96,17 @@ export function InventoryView({
   canonicalNames: Record<string, string>;
   /** Canonical root item ids currently on the unchecked shopping list. */
   onGroceryIds: Record<string, true>;
+  initialFilter?: "expired" | "expiring" | null;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("all");
   const [query, setQuery] = useState("");
   const [lowOnly, setLowOnly] = useState(false);
   const [subFilter, setSubFilter] = useState<string | null>(null);
+  const [expiryFilter, setExpiryFilter] = useState<"expired" | "expiring" | null>(initialFilter);
   const [scanOpen, setScanOpen] = useState(false);
   const [sortKey, setSortKey] = useState<string>(() => {
+    if (initialFilter === "expiring") return "expiry-soonest";
     if (typeof window === "undefined") return "recent-newest";
     try {
       return localStorage.getItem("parsley-inventory-sort") || "recent-newest";
@@ -147,6 +152,20 @@ export function InventoryView({
       if (scoped.length === 0) return false;
       if (subFilter && group.item.subcategory_id !== subFilter) return false;
       if (lowOnly && !group.low) return false;
+      if (expiryFilter === "expired") {
+        const hasExpired = scoped.some((b) => {
+          const d = daysUntil(b.expiration_date);
+          return d !== null && d < 0;
+        });
+        if (!hasExpired) return false;
+      }
+      if (expiryFilter === "expiring") {
+        const hasSoon = scoped.some((b) => {
+          const d = daysUntil(b.expiration_date);
+          return d !== null && d >= 0 && d <= 3;
+        });
+        if (!hasSoon) return false;
+      }
       if (needle) {
         const name = group.item.name.toLowerCase();
         const barcode = group.item.barcode ?? "";
@@ -193,7 +212,7 @@ export function InventoryView({
       }
     });
     return sorted;
-  }, [groups, tab, query, lowOnly, subFilter, sortKey]);
+  }, [groups, tab, query, lowOnly, subFilter, sortKey, expiryFilter]);
 
   const lowCount = groups.filter((group) => group.low).length;
 
@@ -403,11 +422,12 @@ export function InventoryView({
         <div className="mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <AllFilterPill
             count={groups.length}
-            active={tab === "all" && !subFilter && !lowOnly}
+            active={tab === "all" && !subFilter && !lowOnly && !expiryFilter}
             onClick={() => {
               setTab("all");
               setSubFilter(null);
               setLowOnly(false);
+              setExpiryFilter(null);
             }}
           />
           <FilterPill
@@ -427,6 +447,14 @@ export function InventoryView({
               totalCount={groups.length}
               tone="emerald"
               onChange={setSubFilter}
+            />
+          ) : null}
+          {expiryFilter ? (
+            <ToggleFilterPill
+              label={expiryFilter === "expired" ? "Expired" : "Expiring soon"}
+              count={visible.length}
+              active
+              onClick={() => setExpiryFilter(null)}
             />
           ) : null}
           <ToggleFilterPill

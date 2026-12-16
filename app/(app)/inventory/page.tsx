@@ -30,7 +30,7 @@ export function InventorySkeleton() {
   );
 }
 
-async function InventoryContent() {
+async function InventoryContent({ filter }: { filter: "expired" | "expiring" | null }) {
   const { supabase, householdId } = await requireDal();
 
   const [
@@ -106,14 +106,22 @@ async function InventoryContent() {
       holdsByItem={holdsByItem}
       canonicalNames={canonicalNames}
       onGroceryIds={onGroceryIds}
+      initialFilter={filter}
     />
   );
 }
 
-export default function InventoryPage() {
+export default async function InventoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ filter?: string | string[] | undefined }>;
+}) {
+  const params = await searchParams;
+  const raw = Array.isArray(params.filter) ? params.filter[0] : params.filter;
+  const filter = raw === "expired" || raw === "expiring" ? raw : null;
   return (
     <Suspense fallback={<InventorySkeleton />}>
-      <InventoryContent />
+      <InventoryContent filter={filter} />
     </Suspense>
   );
 }

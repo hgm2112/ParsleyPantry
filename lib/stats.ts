@@ -28,6 +28,32 @@ export function periodLabel(period: StatsPeriod): string {
   return PERIODS.find((entry) => entry.value === period)?.label ?? "All time";
 }
 
+export function heroMealsLabel(period: StatsPeriod): string {
+  switch (period) {
+    case "all":
+      return "meals all time";
+    case "year":
+      return "meals this year";
+    case "90":
+      return "meals in last 90 days";
+    case "30":
+      return "meals in last 30 days";
+  }
+}
+
+export function periodContextLabel(period: StatsPeriod): string {
+  switch (period) {
+    case "all":
+      return "All time";
+    case "year":
+      return "This year";
+    case "90":
+      return "Last 90 days";
+    case "30":
+      return "Last 30 days";
+  }
+}
+
 export function isStatsPeriod(value: string | null | undefined): boolean {
   return value === "all" || value === "year" || value === "90" || value === "30";
 }
@@ -174,6 +200,7 @@ export type OtherMealEntry = {
   name: string;
   count: number;
   lastEaten: string;
+  classification: "cooking" | "no_cook";
 };
 
 export type OtherMealStats = {
@@ -196,7 +223,7 @@ export function otherMealOccurrences(
   let total = 0;
   let cooking = 0;
   let noCook = 0;
-  const grouped = new Map<string, { count: number; lastEaten: string }>();
+  const grouped = new Map<string, { count: number; lastEaten: string; classification: "cooking" | "no_cook" }>();
   for (const row of meals) {
     if (!row.made_at || row.custom_meal_classification === null) continue;
     const iso = scheduledDate(row);
@@ -210,7 +237,7 @@ export function otherMealOccurrences(
       entry.count += 1;
       if (iso > entry.lastEaten) entry.lastEaten = iso;
     } else {
-      grouped.set(name, { count: 1, lastEaten: iso });
+      grouped.set(name, { count: 1, lastEaten: iso, classification: row.custom_meal_classification });
     }
   }
   const byName = [...grouped.entries()]
@@ -265,13 +292,13 @@ function weekLabel(mondayIso: string): string {
 
 export type StatBucket = { label: string; count: number };
 
-/** Meals cooked per week (30/90-day) or per month (year/all-time). */
+/** Meals cooked per week (30-day) or per month (90/year/all-time). */
 export function cookedBuckets(
   occurrences: CookedOccurrence[],
   range: DateRange,
   period: StatsPeriod,
 ): StatBucket[] {
-  const weekly = period === "30" || period === "90";
+  const weekly = period === "30";
   const withYear = period === "all";
 
   if (weekly) {
