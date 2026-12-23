@@ -428,6 +428,10 @@ export function AddForm({
               }
             }
           }
+        } else if (pack && item.pack_size != null && item.pack_size > 1 && !item.pack_unit?.trim()) {
+          // Saved pack count exists but piece name is missing; fill it from scan.
+          setPackUnit("cans");
+          setUnit((v) => v || "cans");
         } else if (!inventory.length && !(item.pack_size != null && item.pack_size > 1) && !item.unit && product.quantity && !unitDirtyRef.current) {
           const offUnit = normalizeUnitText(product.quantity);
           const legacy = parseWeightOnlyUnit(offUnit);
@@ -923,6 +927,7 @@ export function AddForm({
           {(() => {
             const hasSavedRule = selectedItem?.pack_size != null && selectedItem.pack_size > 1;
             const editable = !hasSavedRule || packRuleEditing;
+            const savedPieceName = selectedItem?.pack_unit?.trim() || packUnit.trim() || "pieces";
             return (
               <div className="space-y-2 border-t pt-3">
                 <div className="flex items-start justify-between gap-2">
@@ -937,6 +942,20 @@ export function AddForm({
                   {hasSavedRule && !packRuleEditing ? (
                     <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 px-2 text-xs" onClick={() => setPackRuleEditing(true)}>
                       Edit
+                    </Button>
+                  ) : hasSavedRule && packRuleEditing ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 shrink-0 px-2 text-xs"
+                      onClick={() => {
+                        setPackSize(selectedItem?.pack_size != null && selectedItem.pack_size > 1 ? String(selectedItem.pack_size) : "");
+                        setPackUnit(selectedItem?.pack_unit ?? "");
+                        setPackRuleEditing(false);
+                      }}
+                    >
+                      Cancel
                     </Button>
                   ) : null}
                 </div>
@@ -957,7 +976,7 @@ export function AddForm({
                   </div>
                 ) : (
                   <p className="text-sm">
-                    <span className="font-semibold">{selectedItem?.pack_size}</span> {selectedItem?.pack_unit?.trim() || "pieces"} per pack
+                    <span className="font-semibold">{selectedItem?.pack_size}</span> {savedPieceName} per pack
                   </p>
                 )}
               </div>
