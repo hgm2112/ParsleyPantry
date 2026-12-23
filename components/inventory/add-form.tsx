@@ -329,6 +329,16 @@ export function AddForm({
     setOff(null);
   }
 
+  function simplePieceName(value: string | null | undefined): string | null {
+    const v = (value ?? "").trim();
+    if (!v) return null;
+    if (/\d/.test(v)) return null; // "16 oz can", "12 oz" etc.
+    const lower = v.toLowerCase();
+    const blocked = new Set(["oz","fl oz","lb","kg","g","ml","l","cl","pack","piece","pieces","each","ea","ct","count"]);
+    if (blocked.has(lower)) return null;
+    return v;
+  }
+
   function prefillFromItem(
     item: ItemRow,
     inventory: { created_at: string; unit: string | null; package_quantity: number | null; package_unit: string | null }[],
@@ -354,6 +364,10 @@ export function AddForm({
     setPackageUnit(pkgUnit ?? "");
 
     const hasRule = item.pack_size != null && item.pack_size > 1;
+    if (hasRule && !item.pack_unit?.trim()) {
+      const inferred = simplePieceName(descriptor);
+      if (inferred) setPackUnit(inferred);
+    }
     if (last) {
       const detail =
         pkgQty != null && pkgUnit
@@ -361,7 +375,7 @@ export function AddForm({
           : descriptor || "previous entry";
       setPrefillSource({ kind: "history", label: `From your last batch: ${detail}` });
     } else if (hasRule) {
-      const rule = `${item.pack_size} ${item.pack_unit?.trim() || "per pack"}`;
+      const rule = `${item.pack_size} ${(item.pack_unit?.trim() || simplePieceName(descriptor) || "per pack")}`;
       setPrefillSource({ kind: "rule", label: `From item rule: ${rule}` });
       if (!descriptor) setUnit("pack");
     } else {
@@ -927,7 +941,7 @@ export function AddForm({
           {(() => {
             const hasSavedRule = selectedItem?.pack_size != null && selectedItem.pack_size > 1;
             const editable = !hasSavedRule || packRuleEditing;
-            const savedPieceName = selectedItem?.pack_unit?.trim() || packUnit.trim() || "pieces";
+            const savedPieceName = selectedItem?.pack_unit?.trim() || packUnit.trim() || simplePieceName(unit) || "pieces";
             return (
               <div className="space-y-2 border-t pt-3">
                 <div className="flex items-start justify-between gap-2">
