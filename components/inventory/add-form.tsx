@@ -358,14 +358,23 @@ export function AddForm({
         : legacy?.quantity ?? null;
     const pkgUnit = (last?.package_unit ?? legacy?.unit ?? "").trim() || null;
 
-    setUnit(descriptor);
+    const hasRule = item.pack_size != null && item.pack_size > 1;
+    const rulePieceName = hasRule
+      ? (item.pack_unit?.trim() || simplePieceName(descriptor) || "")
+      : "";
+    const isGenericPiece = /^(pieces?|ea|each|pack|packs|count|ct)$/i.test(descriptor.trim());
+    const finalDescriptor =
+      hasRule && rulePieceName && (!descriptor || isGenericPiece)
+        ? rulePieceName
+        : descriptor;
+
+    setUnit(finalDescriptor);
     unitDirtyRef.current = false;
     setPackageQty(pkgQty != null ? String(pkgQty) : "");
     setPackageUnit(pkgUnit ?? "");
 
-    const hasRule = item.pack_size != null && item.pack_size > 1;
     if (hasRule && !item.pack_unit?.trim()) {
-      const inferred = simplePieceName(descriptor);
+      const inferred = simplePieceName(finalDescriptor) || simplePieceName(descriptor);
       if (inferred) setPackUnit(inferred);
     }
     if (last) {
