@@ -46,7 +46,7 @@ import {
   foodTypeByKey,
   guessFreezerFoodType,
 } from "@/lib/freezer";
-import { formatPackageInfo, isFixedSizeUnit, normalizeUnitText, parseWeightOnlyUnit, suggestQtyUnitFix } from "@/lib/stock";
+import { formatPackageInfo, isFixedSizeUnit, normalizeUnitText, parsePackCountText, parseWeightOnlyUnit, suggestQtyUnitFix } from "@/lib/stock";
 import { cn } from "@/lib/utils";
 import type { ItemRow, Location, SubcategoryRow } from "@/lib/types";
 
@@ -103,6 +103,7 @@ export function AddForm({
   >(null);
   const [packSize, setPackSize] = useState("");
   const [packUnit, setPackUnit] = useState("");
+  const [packRuleOpen, setPackRuleOpen] = useState(false);
   const [location, setLocation] = useState<Location>(defaultLocation);
   const [freeze, setFreeze] = useState<FreezeValue>(defaultFreezeValue);
   const [categoryId, setCategoryId] = useState("");
@@ -171,6 +172,9 @@ export function AddForm({
     setPackageQty("");
     setPackageUnit("");
     setPrefillSource(null);
+    setPackSize("");
+    setPackUnit("");
+    setPackRuleOpen(false);
     void lookupBarcode(initialBarcode ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lookupToken, initialBarcode]);
@@ -363,6 +367,7 @@ export function AddForm({
     } else {
       setPrefillSource({ kind: "first" });
     }
+    setPackRuleOpen(!hasRule);
   }
 
   async function lookupBarcode(code: string) {
@@ -403,13 +408,32 @@ export function AddForm({
       prefillFromItem(item, inventory);
       if (product) {
         setOff(product);
-        // Only fill descriptor from OFF when there is no history/rule to guide us.
-        if (!inventory.length && !(item.pack_size != null && item.pack_size > 1) && !item.unit && product.quantity && !unitDirtyRef.current) {
+        const pack = parsePackCountText(product.quantity ?? "");
+        if (pack && !(item.pack_size != null && item.pack_size > 1)) {
+          setPackSize(String(pack.packCount));
+          setPackUnit((v) => v || "cans");
+          setPackRuleOpen(true);
+          setUnit((v) => v || "cans");
+          if (pack.eachSize) {
+            const eachLegacy = parseWeightOnlyUnit(pack.eachSize);
+            if (eachLegacy) {
+              setPackageQty(String(eachLegacy.quantity));
+              setPackageUnit(eachLegacy.unit);
+            } else {
+              const normalized = normalizeUnitText(pack.eachSize);
+              const sizeLegacy = parseWeightOnlyUnit(normalized);
+              if (sizeLegacy) {
+                setPackageQty(String(sizeLegacy.quantity));
+                setPackageUnit(sizeLegacy.unit);
+              }
+            }
+          }
+        } else if (!inventory.length && !(item.pack_size != null && item.pack_size > 1) && !item.unit && product.quantity && !unitDirtyRef.current) {
           const offUnit = normalizeUnitText(product.quantity);
           const legacy = parseWeightOnlyUnit(offUnit);
           if (legacy) {
-            if (!packageQty) setPackageQty(String(legacy.quantity));
-            if (!packageUnit) setPackageUnit(legacy.unit);
+            setPackageQty((v) => v || String(legacy.quantity));
+            setPackageUnit((v) => v || legacy.unit);
           } else if (offUnit) {
             setUnit(offUnit);
           }
@@ -425,15 +449,40 @@ export function AddForm({
       canonicalTouchedRef.current = false;
       if (!nameDirtyRef.current && product.name) setName(product.name);
       if (product.quantity && !unitDirtyRef.current) {
-        const offUnit = normalizeUnitText(product.quantity);
-        const legacy = parseWeightOnlyUnit(offUnit);
-        if (legacy) {
-          setPackageQty((v) => v || String(legacy.quantity));
-          setPackageUnit((v) => v || legacy.unit);
-          setUnit("");
+        const pack = parsePackCountText(product.quantity);
+        if (pack) {
+          setPackSize(String(pack.packCount));
+          setPackUnit((v) => v || "cans");
+          setPackRuleOpen(true);
+          setUnit((v) => v || "cans");
+          if (pack.eachSize) {
+            const eachLegacy = parseWeightOnlyUnit(pack.eachSize);
+            if (eachLegacy) {
+              setPackageQty((v) => v || String(eachLegacy.quantity));
+              setPackageUnit((v) => v || eachLegacy.unit);
+            } else {
+              // keep eachSize as reference if possible
+              const normalized = normalizeUnitText(pack.eachSize);
+              const sizeLegacy = parseWeightOnlyUnit(normalized);
+              if (sizeLegacy) {
+                setPackageQty((v) => v || String(sizeLegacy.quantity));
+                setPackageUnit((v) => v || sizeLegacy.unit);
+              }
+            }
+          }
         } else {
-          setUnit(offUnit);
+          const offUnit = normalizeUnitText(product.quantity);
+          const legacy = parseWeightOnlyUnit(offUnit);
+          if (legacy) {
+            setPackageQty((v) => v || String(legacy.quantity));
+            setPackageUnit((v) => v || legacy.unit);
+            setUnit("");
+          } else {
+            setUnit(offUnit);
+          }
         }
+      } else {
+        setPackRuleOpen(true);
       }
       setPrefillSource({ kind: "first" });
       toast.success(`Product found: ${product.name ?? clean}`);
@@ -592,6 +641,7 @@ export function AddForm({
     setPrefillSource(null);
     setPackSize("");
     setPackUnit("");
+    setPackRuleOpen(false);
     setSubcategoryId("");
     setCategoryId("");
     setLowThreshold("");
@@ -865,6 +915,30 @@ export function AddForm({
                   Change
                 </button>
               ) : null}
+            </div>
+          ) : null}
+
+          {packRuleOpen ? (
+            <div className="space-y-2 border-t pt-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-sm font-medium">Pack rule</p>
+                  <p className="text-xs text-muted-foreground">No pack rule yet. Set this if it comes in a same-size pack (like 24 cans per pack).</p>
+                </div>
+                <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 px-2 text-xs" onClick={() => setPackRuleOpen(false)}>
+                  Hide
+                </Button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label htmlFor="pack-size" className="text-xs text-muted-foreground">Pieces per pack</Label>
+                  <Input id="pack-size" type="number" min={2} step={1} inputMode="numeric" placeholder="24" value={packSize} onChange={(e) => { setPackSize(e.target.value); packDirtyRef.current = true; }} className="h-11" />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="pack-unit" className="text-xs text-muted-foreground">Piece name</Label>
+                  <Input id="pack-unit" placeholder="cans, eggs…" value={packUnit} onChange={(e) => setPackUnit(e.target.value)} className="h-11" />
+                </div>
+              </div>
             </div>
           ) : null}
         </section>

@@ -173,6 +173,22 @@ function trimUnitNumber(value: number): string {
 }
 
 /**
+ * Parses pack-count patterns like "24 x 12 oz" / "12x355 ml".
+ */
+export function parsePackCountText(
+  value: string | null | undefined,
+): { packCount: number; eachSize: string | null } | null {
+  const raw = (value ?? "").trim();
+  if (!raw) return null;
+  const m = raw.match(/^(\d+)\s*[x×]\s*(.+)$/i);
+  if (!m) return null;
+  const packCount = Number(m[1]);
+  if (!Number.isFinite(packCount) || packCount <= 1) return null;
+  const eachSize = m[2]?.trim() || null;
+  return { packCount, eachSize };
+}
+
+/**
  * Legacy guard: weight/volume-only units like "3 lb" or "500 g" should not live
  * in the descriptor Unit field. Returns parsed package amount/unit when the whole
  * string is just a measurement (no descriptor word like "can"/"bag").
