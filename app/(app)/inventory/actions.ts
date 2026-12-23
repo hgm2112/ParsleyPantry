@@ -467,7 +467,17 @@ export async function addToInventory(
       if (input.unit !== undefined && input.unit !== item.unit) {
         patch.unit = input.unit;
       }
-      // Never overwrite an existing brand or a confirmed canonical mapping.
+      // Never overwrite an existing brand/barcode or a confirmed canonical mapping.
+      if (input.barcode && !item.barcode) {
+        const { data: owner } = await supabase
+          .from("items")
+          .select("id")
+          .eq("household_id", householdId)
+          .eq("barcode", input.barcode)
+          .maybeSingle();
+        const ownerId = (owner as { id: string } | null)?.id ?? null;
+        if (!ownerId || ownerId === item.id) patch.barcode = input.barcode;
+      }
       if (input.brand && !item.brand) patch.brand = input.brand;
       if (input.freezerFoodType && !item.freezer_food_type) {
         patch.freezer_food_type = input.freezerFoodType;
