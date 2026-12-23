@@ -46,7 +46,7 @@ import {
   foodTypeByKey,
   guessFreezerFoodType,
 } from "@/lib/freezer";
-import { formatPackageInfo, isFixedSizeUnit, normalizeUnitText, suggestQtyUnitFix } from "@/lib/stock";
+import { formatPackageInfo, isFixedSizeUnit, normalizeUnitText, parseWeightOnlyUnit, suggestQtyUnitFix } from "@/lib/stock";
 import { cn } from "@/lib/utils";
 import type { ItemRow, Location, SubcategoryRow } from "@/lib/types";
 
@@ -98,6 +98,9 @@ export function AddForm({
   const [unit, setUnit] = useState("");
   const [packageQty, setPackageQty] = useState("");
   const [packageUnit, setPackageUnit] = useState("");
+  const [prefillSource, setPrefillSource] = useState<
+    { kind: "rule" | "history"; label: string } | { kind: "first" } | null
+  >(null);
   const [packSize, setPackSize] = useState("");
   const [packUnit, setPackUnit] = useState("");
   const [location, setLocation] = useState<Location>(defaultLocation);
@@ -167,6 +170,7 @@ export function AddForm({
     setEntries([newExpirationEntry(null, "1")]);
     setPackageQty("");
     setPackageUnit("");
+    setPrefillSource(null);
     void lookupBarcode(initialBarcode ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lookupToken, initialBarcode]);
@@ -290,6 +294,11 @@ export function AddForm({
     return "Optional — the generic ingredient recipes should match on.";
   })();
 
+  function latestInventory(rows: { created_at: string; unit: string | null; package_quantity: number | null; package_unit: string | null }[]) {
+    if (rows.length === 0) return null;
+    return [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0))[0] ?? null;
+  }
+
   function applyItem(item: ItemRow) {
     setSelectedItem(item);
     setName(item.name);
@@ -316,6 +325,46 @@ export function AddForm({
     setOff(null);
   }
 
+  function prefillFromItem(
+    item: ItemRow,
+    inventory: { created_at: string; unit: string | null; package_quantity: number | null; package_unit: string | null }[],
+  ) {
+    applyItem(item);
+    setQuantity("1");
+    setEntries([newExpirationEntry(null, "1")]);
+
+    const last = latestInventory(inventory);
+    const rawUnit = (last?.unit ?? item.unit ?? "").trim();
+    const legacy = parseWeightOnlyUnit(rawUnit);
+    const descriptor = legacy ? "" : normalizeUnitText(rawUnit);
+
+    const pkgQty =
+      last?.package_quantity != null && Number.isFinite(last.package_quantity)
+        ? last.package_quantity
+        : legacy?.quantity ?? null;
+    const pkgUnit = (last?.package_unit ?? legacy?.unit ?? "").trim() || null;
+
+    setUnit(descriptor);
+    unitDirtyRef.current = false;
+    setPackageQty(pkgQty != null ? String(pkgQty) : "");
+    setPackageUnit(pkgUnit ?? "");
+
+    const hasRule = item.pack_size != null && item.pack_size > 1;
+    if (last) {
+      const detail =
+        pkgQty != null && pkgUnit
+          ? `${pkgQty} ${pkgUnit}${descriptor ? ` / ${descriptor}` : ""}`
+          : descriptor || "previous entry";
+      setPrefillSource({ kind: "history", label: `From your last batch: ${detail}` });
+    } else if (hasRule) {
+      const rule = `${item.pack_size} ${item.pack_unit?.trim() || "per pack"}`;
+      setPrefillSource({ kind: "rule", label: `From item rule: ${rule}` });
+      if (!descriptor) setUnit("pack");
+    } else {
+      setPrefillSource({ kind: "first" });
+    }
+  }
+
   async function lookupBarcode(code: string) {
     const clean = code.trim();
     // Short codes are almost always accidental input, not barcodes.
@@ -334,7 +383,7 @@ export function AddForm({
       toast.error(result.error);
       return;
     }
-    const { item, off: product } = result.data;
+    const { item, off: product, inventory } = result.data;
     if (item) {
       const currentName = name.trim();
       if (
@@ -351,12 +400,20 @@ export function AddForm({
         });
         return;
       }
-      applyItem(item);
+      prefillFromItem(item, inventory);
       if (product) {
         setOff(product);
-        // Only fill fields the household item does not already preserve.
-        if (!item.unit && product.quantity && !unitDirtyRef.current) {
-          setUnit(normalizeUnitText(product.quantity));
+        // Only fill descriptor from OFF when there is no history/rule to guide us.
+        if (!inventory.length && !(item.pack_size != null && item.pack_size > 1) && !item.unit && product.quantity && !unitDirtyRef.current) {
+          const offUnit = normalizeUnitText(product.quantity);
+          const legacy = parseWeightOnlyUnit(offUnit);
+          if (legacy) {
+            if (!packageQty) setPackageQty(String(legacy.quantity));
+            if (!packageUnit) setPackageUnit(legacy.unit);
+          } else if (offUnit) {
+            setUnit(offUnit);
+          }
+          setPrefillSource({ kind: "first" });
         }
       }
       toast.success(`Found ${item.name}`);
@@ -368,12 +425,22 @@ export function AddForm({
       canonicalTouchedRef.current = false;
       if (!nameDirtyRef.current && product.name) setName(product.name);
       if (product.quantity && !unitDirtyRef.current) {
-        setUnit(normalizeUnitText(product.quantity));
+        const offUnit = normalizeUnitText(product.quantity);
+        const legacy = parseWeightOnlyUnit(offUnit);
+        if (legacy) {
+          setPackageQty((v) => v || String(legacy.quantity));
+          setPackageUnit((v) => v || legacy.unit);
+          setUnit("");
+        } else {
+          setUnit(offUnit);
+        }
       }
+      setPrefillSource({ kind: "first" });
       toast.success(`Product found: ${product.name ?? clean}`);
       return;
     }
     setSelectedItem(null);
+    setPrefillSource({ kind: "first" });
     toast.message(`Barcode ${clean} not found`, {
       description:
         "Not in your pantry or Open Food Facts — enter the name and details yourself.",
@@ -452,10 +519,21 @@ export function AddForm({
       toast.error("Enter a quantity for at least one date");
       return;
     }
-    const fixedSize = isFixedSizeUnit(effectiveUnit);
+    const legacyWeight = parseWeightOnlyUnit(effectiveUnit);
+    let finalUnit = effectiveUnit;
+    let finalPackageQty = packageQty.trim() !== "" ? Number(packageQty) : null;
+    let finalPackageUnit = packageUnit.trim() || null;
+    if (legacyWeight) {
+      if (finalPackageQty == null) finalPackageQty = legacyWeight.quantity;
+      if (!finalPackageUnit) finalPackageUnit = legacyWeight.unit;
+      finalUnit = "";
+    }
+    const fixedSize = isFixedSizeUnit(finalUnit);
     const packageQuantityValue =
-      !fixedSize && packageQty.trim() !== "" ? Number(packageQty) : null;
-    const packageUnitValue = !fixedSize ? (packageUnit.trim() || null) : null;
+      !fixedSize && finalPackageQty != null && Number.isFinite(finalPackageQty) && finalPackageQty >= 0
+        ? finalPackageQty
+        : null;
+    const packageUnitValue = !fixedSize ? finalPackageUnit : null;
     if (packageQuantityValue != null && (!Number.isFinite(packageQuantityValue) || packageQuantityValue < 0)) {
       toast.error("Package amount must be a number");
       return;
@@ -472,7 +550,7 @@ export function AddForm({
         subcategoryId: subcategoryId || null,
         location,
         batches,
-        unit: effectiveUnit.trim() || null,
+        unit: finalUnit.trim() || null,
         packageQuantity: packageQuantityValue,
         packageUnit: packageUnitValue,
         packSize: packActive ? parsedPackSize : null,
@@ -511,6 +589,7 @@ export function AddForm({
     setUnit("");
     setPackageQty("");
     setPackageUnit("");
+    setPrefillSource(null);
     setPackSize("");
     setPackUnit("");
     setSubcategoryId("");
@@ -763,6 +842,31 @@ export function AddForm({
               {packageInfoPreview ? ` Will show as “${packageInfoPreview}”.` : ""}
             </p>
           </div>
+
+          {prefillSource ? (
+            <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-2.5 py-2 text-xs text-muted-foreground">
+              <span>
+                {prefillSource.kind === "first"
+                  ? "↳ First time — enter what you have"
+                  : `↳ ${prefillSource.label}`}
+              </span>
+              {prefillSource.kind !== "first" ? (
+                <button
+                  type="button"
+                  className="shrink-0 font-medium text-foreground underline-offset-2 hover:underline"
+                  onClick={() => {
+                    setQuantity("1");
+                    setUnit("");
+                    setPackageQty("");
+                    setPackageUnit("");
+                    setPrefillSource({ kind: "first" });
+                  }}
+                >
+                  Change
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </section>
 
         <section className="space-y-3 rounded-xl border bg-background p-4">

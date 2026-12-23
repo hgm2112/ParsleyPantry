@@ -173,6 +173,38 @@ function trimUnitNumber(value: number): string {
 }
 
 /**
+ * Legacy guard: weight/volume-only units like "3 lb" or "500 g" should not live
+ * in the descriptor Unit field. Returns parsed package amount/unit when the whole
+ * string is just a measurement (no descriptor word like "can"/"bag").
+ */
+export function parseWeightOnlyUnit(
+  unit: string | null | undefined,
+): { quantity: number; unit: string } | null {
+  const raw = (unit ?? "").trim().replace(/\.$/, "");
+  if (!raw) return null;
+  const m = raw.match(
+    /^(\d+(?:[.,]\d+)?)\s*(fl\s*oz|oz|ounce|ounces|lb|lbs|pound|pounds|kg|kgs|kilogram|kilograms|g|gr|gram|grams|ml|cl|l|liter|liters|litre|litres)\s*$/i,
+  );
+  if (!m) return null;
+  const quantity = Number(m[1]!.replace(",", "."));
+  if (!Number.isFinite(quantity) || quantity <= 0) return null;
+  const token = m[2]!.toLowerCase().replace(/\s+/g, " ");
+  const normalized =
+    token === "ounce" || token === "ounces"
+      ? "oz"
+      : token === "pound" || token === "pounds" || token === "lbs"
+        ? "lb"
+        : token === "kilogram" || token === "kilograms" || token === "kgs"
+          ? "kg"
+          : token === "gram" || token === "grams" || token === "gr"
+            ? "g"
+            : token === "liter" || token === "liters" || token === "litre" || token === "litres"
+              ? "l"
+              : token;
+  return { quantity, unit: normalized };
+}
+
+/**
  * Display-side unit normalization. No DB change, no canonical base units.
  * - Strips metric parens from mixed strings ("12 oz (340 g)" -> "12 oz")
  * - Converts lone metric strings OFF returns ("340 g" -> "12 oz", "500 ml" -> "16.9 fl oz")
