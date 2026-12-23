@@ -304,7 +304,7 @@ export function AddForm({
     return [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0))[0] ?? null;
   }
 
-  function applyItem(item: ItemRow) {
+  function applyItem(item: ItemRow, scannedCode?: string) {
     setSelectedItem(item);
     setName(item.name);
     nameDirtyRef.current = false;
@@ -312,7 +312,7 @@ export function AddForm({
     setCanonicalName("");
     canonicalTouchedRef.current = false;
     foodTypeTouchedRef.current = false;
-    setBarcode(item.barcode ?? barcode);
+    setBarcode(item.barcode ?? scannedCode?.trim() ?? "");
     setUnit(item.unit ?? "");
     unitDirtyRef.current = false;
     setPackSize(
@@ -343,8 +343,9 @@ export function AddForm({
   function prefillFromItem(
     item: ItemRow,
     inventory: { created_at: string; unit: string | null; package_quantity: number | null; package_unit: string | null }[],
+    scannedCode?: string,
   ) {
-    applyItem(item);
+    applyItem(item, scannedCode);
     setQuantity("1");
     setEntries([newExpirationEntry(null, "1")]);
 
@@ -429,7 +430,8 @@ export function AddForm({
         });
         return;
       }
-      prefillFromItem(item, inventory);
+      prefillFromItem(item, inventory, clean);
+      setBarcode(item.barcode ?? clean);
       if (product) {
         setOff(product); setScannedBrand(product.brands?.trim() || null);
         const pack = parsePackCountText(product.quantity ?? "");
