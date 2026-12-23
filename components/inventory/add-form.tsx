@@ -103,7 +103,7 @@ export function AddForm({
   >(null);
   const [packSize, setPackSize] = useState("");
   const [packUnit, setPackUnit] = useState("");
-  const [packRuleOpen, setPackRuleOpen] = useState(false);
+  const [packRuleEditing, setPackRuleEditing] = useState(false);
   const [location, setLocation] = useState<Location>(defaultLocation);
   const [freeze, setFreeze] = useState<FreezeValue>(defaultFreezeValue);
   const [categoryId, setCategoryId] = useState("");
@@ -174,7 +174,7 @@ export function AddForm({
     setPrefillSource(null);
     setPackSize("");
     setPackUnit("");
-    setPackRuleOpen(false);
+    setPackRuleEditing(false);
     void lookupBarcode(initialBarcode ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lookupToken, initialBarcode]);
@@ -367,7 +367,7 @@ export function AddForm({
     } else {
       setPrefillSource({ kind: "first" });
     }
-    setPackRuleOpen(!hasRule);
+    setPackRuleEditing(false);
   }
 
   async function lookupBarcode(code: string) {
@@ -412,7 +412,7 @@ export function AddForm({
         if (pack && !(item.pack_size != null && item.pack_size > 1)) {
           setPackSize(String(pack.packCount));
           setPackUnit((v) => v || "cans");
-          setPackRuleOpen(true);
+          setPackRuleEditing(false);
           setUnit((v) => v || "cans");
           if (pack.eachSize) {
             const eachLegacy = parseWeightOnlyUnit(pack.eachSize);
@@ -453,7 +453,7 @@ export function AddForm({
         if (pack) {
           setPackSize(String(pack.packCount));
           setPackUnit((v) => v || "cans");
-          setPackRuleOpen(true);
+          setPackRuleEditing(false);
           setUnit((v) => v || "cans");
           if (pack.eachSize) {
             const eachLegacy = parseWeightOnlyUnit(pack.eachSize);
@@ -482,7 +482,7 @@ export function AddForm({
           }
         }
       } else {
-        setPackRuleOpen(true);
+        setPackRuleEditing(false);
       }
       setPrefillSource({ kind: "first" });
       toast.success(`Product found: ${product.name ?? clean}`);
@@ -641,7 +641,7 @@ export function AddForm({
     setPrefillSource(null);
     setPackSize("");
     setPackUnit("");
-    setPackRuleOpen(false);
+    setPackRuleEditing(false);
     setSubcategoryId("");
     setCategoryId("");
     setLowThreshold("");
@@ -853,8 +853,10 @@ export function AddForm({
                   placeholder="ea, 16 oz can, 6 oz tub…"
                   value={unit}
                   onChange={(event) => {
-                    setUnit(event.target.value);
+                    const next = event.target.value;
+                    setUnit(next);
                     unitDirtyRef.current = true;
+                    if (!packageUnit.trim() && next.trim()) setPackageUnit(next.trim());
                   }}
                   onBlur={() => {
                     applySmartMultiply();
@@ -918,29 +920,49 @@ export function AddForm({
             </div>
           ) : null}
 
-          {packRuleOpen ? (
-            <div className="space-y-2 border-t pt-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm font-medium">Pack rule</p>
-                  <p className="text-xs text-muted-foreground">No pack rule yet. Set this if it comes in a same-size pack (like 24 cans per pack).</p>
+          {(() => {
+            const hasSavedRule = selectedItem?.pack_size != null && selectedItem.pack_size > 1;
+            const editable = !hasSavedRule || packRuleEditing;
+            return (
+              <div className="space-y-2 border-t pt-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">Pack rule</p>
+                    <p className="text-xs text-muted-foreground">
+                      {hasSavedRule && !packRuleEditing
+                        ? "Saved rule for this item."
+                        : "Set this if it comes in a same-size pack (like 24 cans per pack)."}
+                    </p>
+                  </div>
+                  {hasSavedRule && !packRuleEditing ? (
+                    <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 px-2 text-xs" onClick={() => setPackRuleEditing(true)}>
+                      Edit
+                    </Button>
+                  ) : null}
                 </div>
-                <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 px-2 text-xs" onClick={() => setPackRuleOpen(false)}>
-                  Hide
-                </Button>
+                {editable ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="pack-size" className="text-xs text-muted-foreground">Pieces per pack</Label>
+                      <Input id="pack-size" type="number" min={2} step={1} inputMode="numeric" placeholder="24" value={packSize} onChange={(e) => { setPackSize(e.target.value); packDirtyRef.current = true; }} className="h-11" />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="pack-unit" className="text-xs text-muted-foreground">Piece name</Label>
+                      <Input id="pack-unit" placeholder="cans, eggs…" value={packUnit} onChange={(e) => {
+                        const next = e.target.value;
+                        setPackUnit(next);
+                        if (!unit.trim() && next.trim()) setUnit(next.trim());
+                      }} className="h-11" />
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-sm">
+                    <span className="font-semibold">{selectedItem?.pack_size}</span> {selectedItem?.pack_unit?.trim() || "pieces"} per pack
+                  </p>
+                )}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <Label htmlFor="pack-size" className="text-xs text-muted-foreground">Pieces per pack</Label>
-                  <Input id="pack-size" type="number" min={2} step={1} inputMode="numeric" placeholder="24" value={packSize} onChange={(e) => { setPackSize(e.target.value); packDirtyRef.current = true; }} className="h-11" />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="pack-unit" className="text-xs text-muted-foreground">Piece name</Label>
-                  <Input id="pack-unit" placeholder="cans, eggs…" value={packUnit} onChange={(e) => setPackUnit(e.target.value)} className="h-11" />
-                </div>
-              </div>
-            </div>
-          ) : null}
+            );
+          })()}
         </section>
 
         <section className="space-y-3 rounded-xl border bg-background p-4">
