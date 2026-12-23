@@ -111,6 +111,7 @@ export function AddForm({
   const [lowThreshold, setLowThreshold] = useState("");
   const [autoRestock, setAutoRestock] = useState(false);
   const [off, setOff] = useState<OffProduct | null>(null);
+  const [scannedBrand, setScannedBrand] = useState<string | null>(null);
   const [canonicalName, setCanonicalName] = useState("");
   const [candidatePool, setCandidatePool] = useState<{
     items: CanonicalCandidateView[];
@@ -163,7 +164,7 @@ export function AddForm({
     setName("");
     setMatches([]);
     setSelectedItem(null);
-    setOff(null);
+    setOff(null); setScannedBrand(null);
     setCanonicalName("");
     canonicalTouchedRef.current = false;
     nameDirtyRef.current = false;
@@ -326,7 +327,7 @@ export function AddForm({
     setLowThreshold(item.low_threshold != null ? String(item.low_threshold) : "");
     setAutoRestock(item.auto_restock);
     setLocation(item.default_location);
-    setOff(null);
+    setOff(null); setScannedBrand(null);
   }
 
   function simplePieceName(value: string | null | undefined): string | null {
@@ -430,7 +431,7 @@ export function AddForm({
       }
       prefillFromItem(item, inventory);
       if (product) {
-        setOff(product);
+        setOff(product); setScannedBrand(product.brands?.trim() || null);
         const pack = parsePackCountText(product.quantity ?? "");
         if (pack && !(item.pack_size != null && item.pack_size > 1)) {
           setPackSize(String(pack.packCount));
@@ -471,7 +472,7 @@ export function AddForm({
       return;
     }
     if (product) {
-      setOff(product);
+      setOff(product); setScannedBrand(product.brands?.trim() || null);
       setSelectedItem(null);
       canonicalTouchedRef.current = false;
       if (!nameDirtyRef.current && product.name) setName(product.name);
@@ -529,7 +530,7 @@ export function AddForm({
     canonicalTouchedRef.current = false;
     if (selectedItem && value !== selectedItem.name) {
       setSelectedItem(null);
-      setOff(null);
+      setOff(null); setScannedBrand(null);
     }
     window.clearTimeout(searchTimer.current);
     if (value.trim().length < 2 || selectedItem) {
@@ -634,7 +635,7 @@ export function AddForm({
         lowThreshold: lowThreshold ? Number(lowThreshold) : null,
         autoRestock,
         canonicalName: canonicalName.trim() || null,
-        brand: off?.brands?.trim() || null,
+        brand: scannedBrand?.trim() || off?.brands?.trim() || null,
         ...freezeInputFor(freeze, location),
       });
     } catch {
@@ -673,7 +674,7 @@ export function AddForm({
     setCategoryId("");
     setLowThreshold("");
     setAutoRestock(false);
-    setOff(null);
+    setOff(null); setScannedBrand(null);
     setCanonicalName("");
     setFreeze(defaultFreezeValue());
     canonicalTouchedRef.current = false;

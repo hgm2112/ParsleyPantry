@@ -478,7 +478,16 @@ export async function addToInventory(
         const ownerId = (owner as { id: string } | null)?.id ?? null;
         if (!ownerId || ownerId === item.id) patch.barcode = input.barcode;
       }
-      if (input.brand && !item.brand) patch.brand = input.brand;
+      let brandToSave = input.brand?.trim() || null;
+      if (!brandToSave && !item.brand && (input.barcode || item.barcode)) {
+        try {
+          const off = await lookupOffProduct((input.barcode || item.barcode) as string);
+          brandToSave = off?.brands?.trim() || null;
+        } catch {
+          // best-effort only
+        }
+      }
+      if (brandToSave && !item.brand) patch.brand = brandToSave;
       if (input.freezerFoodType && !item.freezer_food_type) {
         patch.freezer_food_type = input.freezerFoodType;
       }
