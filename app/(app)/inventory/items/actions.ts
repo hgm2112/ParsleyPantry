@@ -136,6 +136,13 @@ export async function updateCatalogItem(
     if (canonicalName && !canonicalRoot) {
       return { ok: false, error: "Could not save the recipe-match name. Try again." };
     }
+    if (canonicalRoot && canonicalName && canonicalRoot.name !== canonicalName) {
+      await supabase
+        .from("items")
+        .update({ name: canonicalName })
+        .eq("id", canonicalRoot.id)
+        .eq("household_id", householdId);
+    }
 
     const finalPatch: Record<string, unknown> = {
       name: input.name.trim(),
@@ -231,6 +238,13 @@ export async function mergeCatalogItems(
           createdBy: user.id,
         })
       : null;
+    if (canonicalRoot && canonicalName && canonicalRoot.name !== canonicalName) {
+      await supabase
+        .from("items")
+        .update({ name: canonicalName })
+        .eq("id", canonicalRoot.id)
+        .eq("household_id", householdId);
+    }
 
     // Move inventory rows. On batch-key conflict, merge quantities into existing target row.
     const { data: sourceRows } = await supabase
