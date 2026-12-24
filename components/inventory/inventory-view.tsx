@@ -291,7 +291,7 @@ export function InventoryView({
           </div>
           <div className="flex items-center gap-2">
             <Popover>
-              <div className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-sm font-semibold text-foreground hover:bg-muted hover:text-foreground">
+              <div className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-sm font-semibold text-foreground hover:bg-muted hover:text-foreground">
                 <Link href="/inventory/normalize" className="inline-flex items-center justify-center gap-1.5">
                   Name Matching
                 </Link>
@@ -315,6 +315,12 @@ export function InventoryView({
                 </p>
               </PopoverContent>
             </Popover>
+            <Link
+              href="/inventory/items"
+              className="inline-flex h-9 shrink-0 items-center rounded-md border border-border bg-background px-2.5 text-sm font-semibold text-foreground hover:bg-muted"
+            >
+              Items
+            </Link>
             <div className="flex h-9 flex-1 overflow-hidden rounded-md">
               <Link
                 href="/inventory/add"
@@ -387,6 +393,12 @@ export function InventoryView({
                 </p>
               </PopoverContent>
             </Popover>
+            <Link
+              href="/inventory/items"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted"
+            >
+              Items
+            </Link>
             <div className="flex h-9 shrink-0 overflow-hidden rounded-md">
               <Link
                 href="/inventory/add"
