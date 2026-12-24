@@ -455,6 +455,7 @@ function MergeDialog({
                     <li>Stock/batches, shopping-list links, stock holds, store memory, and product preferences will be moved to the kept item.</li>
                     <li>The duplicate item will be hidden as merged (soft-merged, not permanently deleted).</li>
                     <li>No other items will be changed except references pointing to the duplicate.</li>
+                    <li><span className="font-medium">Only merge true duplicates.</span> Don’t merge different pack sizes/SKUs (like a 12-pack and a 24-pack). Those should stay separate items and can share the same “Matches recipes as” name.</li>
                   </ul>
                 </div>
               </>
