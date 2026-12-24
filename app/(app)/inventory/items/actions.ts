@@ -133,6 +133,9 @@ export async function updateCatalogItem(
           createdBy: user.id,
         })
       : null;
+    if (canonicalName && !canonicalRoot) {
+      return { ok: false, error: "Could not save the recipe-match name. Try again." };
+    }
 
     const finalPatch: Record<string, unknown> = {
       name: input.name.trim(),
