@@ -101,11 +101,7 @@ export function ItemsCatalog({ items: initial }: { items: CatalogItem[] }) {
                 <Pencil className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                {item.canonical_name ? (
-                  <span className="text-xs text-muted-foreground">Matches: <span className="font-medium text-foreground/80">{item.canonical_name}</span></span>
-                ) : (
-                  <span className="text-xs text-muted-foreground">No recipe match</span>
-                )}
+                <span className="text-xs text-muted-foreground">Matches: <span className="font-medium text-foreground/80">{item.canonical_name || item.name}</span></span>
                 {item.batch_count > 0 ? (
                   <Badge className="border-emerald-200 bg-emerald-50 font-normal text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
                     {formatStockLabel(item.total_quantity, item.stock_unit)} in stock
