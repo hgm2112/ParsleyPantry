@@ -34,7 +34,7 @@ export type CatalogItem = ItemRow & {
 
 export async function listCatalogItems(): Promise<CatalogItem[]> {
   const { supabase, householdId } = await requireDal();
-  const [{ data: items }, { data: canonicals }, { data: rows }] = await Promise.all([
+  const [{ data: items }, { data: canonicals }, { data: rows }, { data: groceryRows }] = await Promise.all([
     supabase
       .from("items")
       .select("*")
@@ -50,6 +50,11 @@ export async function listCatalogItems(): Promise<CatalogItem[]> {
       .select("item_id, quantity")
       .eq("household_id", householdId)
       .gt("quantity", 0),
+    supabase
+      .from("grocery_items")
+      .select("item_id")
+      .eq("household_id", householdId)
+      .not("item_id", "is", null),
   ]);
 
   const canonicalNameById = new Map<string, string>();
@@ -65,16 +70,23 @@ export async function listCatalogItems(): Promise<CatalogItem[]> {
     counts.set(row.item_id, prev);
   }
 
-  return ((items ?? []) as ItemRow[]).map((item) => {
-    const c = counts.get(item.id);
-    const canonicalId = item.canonical_item_id ?? item.id;
-    return {
-      ...item,
-      canonical_name: canonicalNameById.get(canonicalId) ?? null,
-      batch_count: c?.batch_count ?? 0,
-      total_quantity: c?.total_quantity ?? 0,
-    };
-  });
+  const onGrocery = new Set<string>();
+  for (const row of (groceryRows ?? []) as { item_id: string | null }[]) {
+    if (row.item_id) onGrocery.add(row.item_id);
+  }
+
+  return ((items ?? []) as ItemRow[])
+    .map((item) => {
+      const c = counts.get(item.id);
+      const canonicalId = item.canonical_item_id ?? item.id;
+      return {
+        ...item,
+        canonical_name: canonicalNameById.get(canonicalId) ?? null,
+        batch_count: c?.batch_count ?? 0,
+        total_quantity: c?.total_quantity ?? 0,
+      };
+    })
+    .filter((item) => Boolean(item.barcode) || item.batch_count > 0 || onGrocery.has(item.id) || onGrocery.has(item.canonical_item_id ?? item.id));
 }
 
 export async function updateCatalogItem(

@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { ArrowLeft, Barcode, Pencil, Search, X } from "lucide-react";
+import { ArrowLeft, Barcode, Package, Pencil, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,7 +62,7 @@ export function ItemsCatalog({ items: initial }: { items: CatalogItem[] }) {
         </Button>
         <div className="min-w-0">
           <h1 className="text-xl font-semibold tracking-tight">Items</h1>
-          <p className="text-sm text-muted-foreground">All saved items. Edit names, barcodes, and rules here.</p>
+          <p className="text-sm text-muted-foreground">Items you scanned, stocked, or added to your list.</p>
         </div>
       </div>
 
@@ -97,7 +97,7 @@ export function ItemsCatalog({ items: initial }: { items: CatalogItem[] }) {
             className="flex w-full items-start gap-3 rounded-xl border bg-card p-3 text-left transition-colors hover:bg-accent/40"
           >
             <div className="mt-0.5 rounded-md bg-muted p-2 text-muted-foreground">
-              <Barcode className="h-4 w-4" />
+              {item.barcode ? <Barcode className="h-4 w-4" /> : <Package className="h-4 w-4" />}
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
@@ -110,14 +110,14 @@ export function ItemsCatalog({ items: initial }: { items: CatalogItem[] }) {
                 </div>
                 <Pencil className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
               </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 {item.canonical_name ? (
-                  <Badge variant="secondary" className="font-normal">Matches: {item.canonical_name}</Badge>
+                  <span className="text-xs text-muted-foreground">Matches: <span className="font-medium text-foreground/80">{item.canonical_name}</span></span>
                 ) : (
-                  <Badge variant="outline" className="font-normal text-muted-foreground">No recipe match</Badge>
+                  <span className="text-xs text-muted-foreground">No recipe match</span>
                 )}
                 {item.batch_count > 0 ? (
-                  <Badge variant="outline" className="font-normal">{item.batch_count} in stock</Badge>
+                  <Badge className="border-emerald-200 bg-emerald-50 font-normal text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">{item.batch_count} in stock</Badge>
                 ) : (
                   <Badge variant="outline" className="font-normal text-muted-foreground">Not in stock</Badge>
                 )}
