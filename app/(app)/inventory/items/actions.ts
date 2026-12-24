@@ -30,6 +30,7 @@ export type CatalogItem = ItemRow & {
   canonical_name: string | null;
   batch_count: number;
   total_quantity: number;
+  stock_unit: string | null;
 };
 
 export async function listCatalogItems(): Promise<CatalogItem[]> {
@@ -79,11 +80,15 @@ export async function listCatalogItems(): Promise<CatalogItem[]> {
     .map((item) => {
       const c = counts.get(item.id);
       const canonicalId = item.canonical_item_id ?? item.id;
+      const stockUnit = item.pack_size != null && item.pack_size > 1
+        ? (item.pack_unit?.trim() || "pieces")
+        : (item.unit?.trim() || null);
       return {
         ...item,
         canonical_name: canonicalNameById.get(canonicalId) ?? null,
         batch_count: c?.batch_count ?? 0,
         total_quantity: c?.total_quantity ?? 0,
+        stock_unit: stockUnit,
       };
     })
     .filter((item) => Boolean(item.barcode) || item.batch_count > 0 || onGrocery.has(item.id) || onGrocery.has(item.canonical_item_id ?? item.id));

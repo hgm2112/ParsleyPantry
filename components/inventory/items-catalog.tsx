@@ -28,6 +28,13 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { moveBarcodeToItem, updateCatalogItem, type CatalogItem } from "@/app/(app)/inventory/items/actions";
 import type { Location } from "@/lib/types";
 
+
+function formatStockLabel(total: number, unit: string | null): string {
+  const n = Number(total);
+  const rounded = Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, "").replace(/(\.\d*[1-9])0+$/, "$1");
+  const u = unit?.trim();
+  return u ? `${rounded} ${u}` : rounded;
+}
 const LOCATIONS: { value: Location; label: string }[] = [
   { value: "pantry", label: "Pantry" },
   { value: "fridge", label: "Fridge" },
@@ -117,10 +124,15 @@ export function ItemsCatalog({ items: initial }: { items: CatalogItem[] }) {
                   <span className="text-xs text-muted-foreground">No recipe match</span>
                 )}
                 {item.batch_count > 0 ? (
-                  <Badge className="border-emerald-200 bg-emerald-50 font-normal text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">{item.batch_count} in stock</Badge>
+                  <Badge className="border-emerald-200 bg-emerald-50 font-normal text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+                    {formatStockLabel(item.total_quantity, item.stock_unit)} in stock
+                  </Badge>
                 ) : (
                   <Badge variant="outline" className="font-normal text-muted-foreground">Not in stock</Badge>
                 )}
+                {item.batch_count > 0 ? (
+                  <span className="text-xs text-muted-foreground">{item.batch_count} batch{item.batch_count === 1 ? "" : "es"}</span>
+                ) : null}
               </div>
             </div>
           </button>
